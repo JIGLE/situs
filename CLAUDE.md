@@ -325,7 +325,11 @@ e2e/                    # Playwright E2E tests
   amount or date overwrites the payment the recibo made (`update`, "Atualizado"); identical is
   `duplicate`. A movement imported after its recibo, with that recibo as the one payment it could
   be (`findRecibos`: same amount, its month around the booking), is linked to it on import. `Receipt.financasNumber` set is the matrix's deeper green, "recibo on
-  file"; a hand-recorded receipt's default `emitted` lifecycle does not count as one. A receipt a
+  file"; a hand-recorded receipt's default `emitted` lifecycle does not count as one. Payment is two
+  steps for the owner: the bank (or a hand record) pays a month, then the recibo they issue on the
+  Portal settles which month it was. So a paid month with any payment still lacking its recibo has
+  its own look, "Pago, falta recibo" (`NO_RECIBO_STYLE`, `cellLook` in `rent-status-styles.ts`), and
+  only a recibo makes it the full green. A receipt a
   recibo created has `source: "financas"`; **Remover recibo** in the month sheet
   (`DELETE /api/receipts/financas`, `removeRecibo`) deletes that one with its money, takes only the
   number off a payment that was there before, and deletes the PDF. Stored files live under
