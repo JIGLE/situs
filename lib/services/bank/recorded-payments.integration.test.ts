@@ -436,4 +436,37 @@ describe("recorded payments — real Prisma client + real SQLite file", () => {
       ).size,
     ).toBe(0);
   });
+
+  it("links a movement the bank brings in after its recibo was uploaded, by the recibo's month", async () => {
+    const w = await world("recibo-first");
+    // November's recibo, uploaded before the money showed up, dated well away from the transfer.
+    const recibo = await record(w, "2026-11-25");
+    await prisma.receipt.update({
+      where: { id: recibo.id },
+      data: { source: "financas", referenceMonth: "2026-11", financasNumber: "77" },
+    });
+    const { rememberPayerName } = await import("./payer-names");
+    await rememberPayerName(w.user.id, w.tenant.id, {
+      id: "earlier-movement",
+      counterpartyName: w.tenant.name,
+    });
+    const before = await ledgerOf(w);
+
+    const summary = await importBankRows(w.user.id, [
+      {
+        bookingDate: "2026-11-02",
+        amount: RENT,
+        counterpartyName: w.tenant.name,
+        reference: "renda novembro",
+      },
+    ]);
+
+    expect(summary).toMatchObject({ imported: 1, autoMatched: 1, needsReview: 0 });
+    const movement = await prisma.bankTransaction.findFirstOrThrow({
+      where: { userId: w.user.id, reference: "renda novembro" },
+    });
+    expect(movement).toMatchObject({ status: "matched_confirmed", receiptId: recibo.id });
+    // The recibo already paid the month: the movement adds no money.
+    expect(await ledgerOf(w)).toEqual(before);
+  });
 });

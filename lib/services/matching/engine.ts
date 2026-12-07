@@ -289,6 +289,12 @@ export interface RecordedPayment {
   id: string;
   amount: number;
   date: Date;
+  /**
+   * Set on a payment an uploaded recibo put on the ledger (`source` financas): the month it pays,
+   * "YYYY-MM". A recibo is dated when it was issued, often weeks after the money arrived, so it is
+   * matched by that month rather than by its date (`findRecibos`).
+   */
+  referenceMonth?: string | null;
 }
 
 /** How far a recorded payment's date may sit from the movement's booking date. */
@@ -314,6 +320,41 @@ export function findRecordedPayments(
         Math.abs(payment.amount - txn.amount) <= MONEY_EPSILON && distance(payment) <= windowMs,
     )
     .sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id));
+}
+
+/** How many months before the movement's month, and after it, a recibo's month may be. */
+export const RECIBO_MONTHS_BEFORE = 2;
+export const RECIBO_MONTHS_AFTER = 1;
+
+function monthIndex(year: number, month: number): number {
+  return year * 12 + (month - 1);
+}
+
+/**
+ * The payments uploaded recibos put on the ledger that a movement may be: the same amount to the
+ * cent, for a month from two before the movement's to the one after it (rent is paid late, or in
+ * the last days of the month before), nearest month first. A recibo says a month was paid, so the
+ * money that paid it arriving later must not pay another month as well.
+ */
+export function findRecibos(
+  txn: Pick<TransactionInput, "amount" | "bookingDate">,
+  recibos: RecordedPayment[],
+): RecordedPayment[] {
+  const booked = monthIndex(txn.bookingDate.getUTCFullYear(), txn.bookingDate.getUTCMonth() + 1);
+  const distance = (payment: RecordedPayment): number | null => {
+    const match = payment.referenceMonth ? /^(\d{4})-(\d{2})$/.exec(payment.referenceMonth) : null;
+    if (!match) return null;
+    const offset = monthIndex(Number(match[1]), Number(match[2])) - booked;
+    return offset >= -RECIBO_MONTHS_BEFORE && offset <= RECIBO_MONTHS_AFTER
+      ? Math.abs(offset)
+      : null;
+  };
+  return recibos
+    .filter(
+      (payment) =>
+        Math.abs(payment.amount - txn.amount) <= MONEY_EPSILON && distance(payment) !== null,
+    )
+    .sort((a, b) => (distance(a) ?? 0) - (distance(b) ?? 0) || a.id.localeCompare(b.id));
 }
 
 /**

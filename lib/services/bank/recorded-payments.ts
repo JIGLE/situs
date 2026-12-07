@@ -12,7 +12,10 @@ import type { Prisma } from "@prisma/client";
 
 import { getPrismaClient } from "@/lib/services/database/database";
 import {
+  RECIBO_MONTHS_AFTER,
+  RECIBO_MONTHS_BEFORE,
   RECORDED_PAYMENT_WINDOW_DAYS,
+  findRecibos,
   findRecordedPayments,
   type RecordedPayment,
 } from "@/lib/services/matching/engine";
@@ -60,25 +63,83 @@ export interface MovementToCheck extends MovementFigures {
   suggestedLeaseId: string | null;
 }
 
+/** `source` of a receipt an uploaded recibo created (`FINANCAS_SOURCE` in financas-receipts.ts). */
+const RECIBO_SOURCE = "financas";
+
+/** "YYYY-MM" of the month `offset` months from a date's. */
+function monthKeyFrom(date: Date, offset: number): string {
+  const at = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, 1));
+  return `${at.getUTCFullYear()}-${String(at.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** The months a recibo's payment may be for, around a set of booking dates. */
+function reciboMonths(dates: Date[]): string[] {
+  const keys = new Set<string>();
+  for (const date of dates) {
+    for (let offset = -RECIBO_MONTHS_BEFORE; offset <= RECIBO_MONTHS_AFTER; offset++) {
+      keys.add(monthKeyFrom(date, offset));
+    }
+  }
+  return [...keys];
+}
+
+/**
+ * A movement's candidates, nearest first: payments recorded by hand around its date, then the
+ * recibos for a month around it (`findRecibos`), each once.
+ */
+function matchesFor(movement: MovementFigures, receipts: RecordedPayment[]): RecordedPayment[] {
+  const byHand = receipts.filter((receipt) => !receipt.referenceMonth);
+  const recibos = receipts.filter((receipt) => receipt.referenceMonth);
+  const found = [...findRecordedPayments(movement, byHand), ...findRecibos(movement, recibos)];
+  return [...new Map(found.map((payment) => [payment.id, payment])).values()];
+}
+
+/** Recorded rent a movement around these dates may be: by hand around them, or a recibo's month. */
+function aroundWhere(userId: string, dates: Date[]): Prisma.ReceiptWhereInput {
+  const around = RECORDED_PAYMENT_WINDOW_DAYS * DAY_MS;
+  const times = dates.map((date) => date.getTime());
+  return {
+    ...recordedRent(userId),
+    OR: [
+      {
+        source: { not: RECIBO_SOURCE },
+        date: {
+          gte: new Date(Math.min(...times) - around),
+          lte: new Date(Math.max(...times) + around),
+        },
+      },
+      { source: RECIBO_SOURCE, referenceMonth: { in: reciboMonths(dates) } },
+    ],
+  };
+}
+
+/** Read a receipt as a candidate: a recibo's carries its month, one recorded by hand does not. */
+function asRecorded(receipt: {
+  id: string;
+  amount: number;
+  date: Date;
+  source: string | null;
+  referenceMonth: string | null;
+}): RecordedPayment {
+  return {
+    id: receipt.id,
+    amount: receipt.amount,
+    date: receipt.date,
+    referenceMonth: receipt.source === RECIBO_SOURCE ? receipt.referenceMonth : null,
+  };
+}
+
 /** The payments recorded on one lease that this movement may be, nearest first. */
 export async function recordedPaymentsFor(
   userId: string,
   leaseId: string,
   movement: MovementFigures,
 ): Promise<RecordedPayment[]> {
-  const around = RECORDED_PAYMENT_WINDOW_DAYS * DAY_MS;
   const receipts = await getPrismaClient().receipt.findMany({
-    where: {
-      ...recordedRent(userId),
-      leaseId,
-      date: {
-        gte: new Date(movement.bookingDate.getTime() - around),
-        lte: new Date(movement.bookingDate.getTime() + around),
-      },
-    },
-    select: { id: true, amount: true, date: true },
+    where: { ...aroundWhere(userId, [movement.bookingDate]), leaseId },
+    select: { id: true, amount: true, date: true, source: true, referenceMonth: true },
   });
-  return findRecordedPayments(movement, receipts);
+  return matchesFor(movement, receipts.map(asRecorded));
 }
 
 /**
@@ -95,25 +156,31 @@ export async function recordedPaymentsForMovements(
   );
   if (checkable.length === 0) return found;
 
-  const around = RECORDED_PAYMENT_WINDOW_DAYS * DAY_MS;
-  const booked = checkable.map((movement) => movement.bookingDate.getTime());
   const receipts = await getPrismaClient().receipt.findMany({
     where: {
-      ...recordedRent(userId),
+      ...aroundWhere(
+        userId,
+        checkable.map((movement) => movement.bookingDate),
+      ),
       leaseId: {
         in: [...new Set(checkable.map((movement) => movement.suggestedLeaseId as string))],
       },
-      date: {
-        gte: new Date(Math.min(...booked) - around),
-        lte: new Date(Math.max(...booked) + around),
-      },
     },
-    select: { id: true, leaseId: true, amount: true, date: true },
+    select: {
+      id: true,
+      leaseId: true,
+      amount: true,
+      date: true,
+      source: true,
+      referenceMonth: true,
+    },
   });
 
   for (const movement of checkable) {
-    const onLease = receipts.filter((receipt) => receipt.leaseId === movement.suggestedLeaseId);
-    const matches = findRecordedPayments(movement, onLease);
+    const onLease = receipts
+      .filter((receipt) => receipt.leaseId === movement.suggestedLeaseId)
+      .map(asRecorded);
+    const matches = matchesFor(movement, onLease);
     if (matches.length > 0) found.set(movement.id, matches);
   }
   return found;

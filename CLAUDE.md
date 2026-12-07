@@ -316,7 +316,12 @@ e2e/                    # Playwright E2E tests
   matrix, one or many: matched to a lease by a tenant's NIF, they go on the ledger through
   `POST /api/receipts/financas` (`lib/services/receipts/financas-receipts.ts`), which pays the month
   when nothing did, gives its number to the payment already there otherwise, and files the PDF as
-  the receipt's archive. `Receipt.financasNumber` set is the matrix's deeper green, "recibo on
+  the receipt's archive. A month nothing paid takes a bank payment of the recibo's amount, booked
+  from the month before to two after, that the waterfall put on another month (`move`: that month
+  owes again; removing the recibo moves it back). The same number uploaded again with another
+  amount or date overwrites the payment the recibo made (`update`, "Atualizado"); identical is
+  `duplicate`. A movement imported after its recibo, with that recibo as the one payment it could
+  be (`findRecibos`: same amount, its month around the booking), is linked to it on import. `Receipt.financasNumber` set is the matrix's deeper green, "recibo on
   file"; a hand-recorded receipt's default `emitted` lifecycle does not count as one. A receipt a
   recibo created has `source: "financas"`; **Remover recibo** in the month sheet
   (`DELETE /api/receipts/financas`, `removeRecibo`) deletes that one with its money, takes only the
