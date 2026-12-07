@@ -1514,6 +1514,7 @@
       "signals": {
         "ibanMatch": "Known IBAN",
         "learnedAccount": "Account you confirmed",
+        "learnedName": "Payer you confirmed",
         "nameMatch": "Name matches",
         "amountExact": "Same as the rent",
         "amountMultiple": "Several months' rent",
@@ -1529,9 +1530,9 @@
       },
       "toast": {
         "confirmed": "{tenant}'s payment confirmed: a receipt was created.",
-        "confirmedRemembered": "{tenant}'s payment confirmed: a receipt was created. From now on, a payment from this account for the same amount as the rent is matched on its own.",
+        "confirmedRemembered": "{tenant}'s payment confirmed: a receipt was created. From now on, a payment from this payer for the same amount as the rent is matched on its own.",
         "linked": "Linked to the payment you recorded. Nothing was counted twice.",
-        "linkedRemembered": "Linked to the payment you recorded. Nothing was counted twice. From now on, a payment from this account for the same amount as the rent is matched on its own.",
+        "linkedRemembered": "Linked to the payment you recorded. Nothing was counted twice. From now on, a payment from this payer for the same amount as the rent is matched on its own.",
         "heldForRecorded": "{tenant} has a payment of that amount recorded around then. Say whether this is the same payment.",
         "ignored": "Movement ignored. It stays under Ignored.",
         "restored": "Movement back under Needs review.",
@@ -2028,14 +2029,15 @@
     },
     "leaseExpiresInDays": "{days}d left",
     "payerAccounts": {
-      "title": "Accounts that pay this tenant's rent",
-      "description": "You confirmed these. A payment from one of them for the same amount as the rent is matched to {tenant} on its own; any other amount still waits for you.",
+      "title": "Who pays this tenant's rent",
+      "description": "You confirmed these accounts and names. A payment from one of them for what the month owes is matched to {tenant} on its own; any other amount still waits for you.",
       "ending": "Account ending {last4}",
+      "nameLabel": "Name in the transfer",
       "account": "Account",
       "since": "Remembered {date}",
       "forget": "Forget",
       "forgetAccount": "Forget {account}",
-      "forgotten": "Account forgotten. Its payments wait for you again."
+      "forgotten": "Forgotten. Its payments wait for you again."
     }
   },
   "pwa": {
@@ -2269,6 +2271,8 @@
     "unlinkExpense": "Movement taken off its expense",
     "rememberPayerAccount": "Payer account remembered",
     "forgetPayerAccount": "Payer account forgotten",
+    "rememberPayerName": "Payer name remembered",
+    "forgetPayerName": "Payer name forgotten",
     "applyReconciliationRule": "Reconciliation rule applied",
     "bankConnectionCreated": "Bank connected",
     "bankConnectionDeleted": "Test bank connection deleted",

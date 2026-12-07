@@ -235,7 +235,11 @@ e2e/                    # Playwright E2E tests
   `counterpartyName` (`lib/services/bank/payer-name.ts`; after the fingerprint, which stays the bank's
   row), the name check allows a cut last word (`nameMatches`), and a name alone is a suggestion, never an
   allocation. Two contracts nothing points at are not `ambiguous_candidates`. Every sync scores the
-  movements still waiting again (`rescoreWaitingMovements`), suggesting only. **An account
+  movements still waiting again (`rescoreWaitingMovements`), suggesting only. Where the bank sent no
+  account, a confirm, an assign or a link remembers **the payer's name** instead (`PayerName`,
+  `lib/services/bank/payer-names.ts`: a keyed hash to match by, the name encrypted through `PII_FIELDS`),
+  and `learned_name` then scores as `learned_account` does, for the rent or for what is left of a part-paid
+  month; it never counts beside an account the bank did send. **An account
   the owner confirms is remembered for that tenant** (`PayerAccount`, `lib/services/bank/payer-accounts.ts`):
   a confirm, an assign or a link stores the IBAN's hash, its last four digits and the payer's name,
   never the IBAN, and nothing else teaches one (not an auto-match, an ignore, or a test connection).

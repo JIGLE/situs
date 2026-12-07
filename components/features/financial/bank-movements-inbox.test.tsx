@@ -165,7 +165,7 @@ describe("BankMovementsInbox", () => {
 
     await vi.waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
-        "Pagamento de Maria Silva confirmado: foi criado um recibo. A partir de agora, um pagamento desta conta com o mesmo valor da renda é conciliado automaticamente.",
+        "Pagamento de Maria Silva confirmado: foi criado um recibo. A partir de agora, um pagamento deste pagador com o mesmo valor da renda é conciliado automaticamente.",
       ),
     );
     expect(toast.success).toHaveBeenCalledTimes(1);
@@ -269,7 +269,7 @@ describe("a movement that looks like a payment the owner recorded", () => {
 
     await vi.waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
-        "Ligado ao pagamento que registou. Nada foi contado duas vezes. A partir de agora, um pagamento desta conta com o mesmo valor da renda é conciliado automaticamente.",
+        "Ligado ao pagamento que registou. Nada foi contado duas vezes. A partir de agora, um pagamento deste pagador com o mesmo valor da renda é conciliado automaticamente.",
       ),
     );
   });

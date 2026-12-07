@@ -1514,6 +1514,7 @@
       "signals": {
         "ibanMatch": "IBAN conocido",
         "learnedAccount": "Cuenta que confirmaste",
+        "learnedName": "Pagador que confirmaste",
         "nameMatch": "El nombre coincide",
         "amountExact": "Igual a la renta",
         "amountMultiple": "Varias rentas",
@@ -1529,9 +1530,9 @@
       },
       "toast": {
         "confirmed": "Pago de {tenant} confirmado: se ha creado un recibo.",
-        "confirmedRemembered": "Pago de {tenant} confirmado: se ha creado un recibo. Desde ahora, un pago de esta cuenta por el mismo importe que el alquiler se concilia solo.",
+        "confirmedRemembered": "Pago de {tenant} confirmado: se ha creado un recibo. Desde ahora, un pago de este pagador por el mismo importe que el alquiler se concilia solo.",
         "linked": "Vinculado al pago que registraste. No se ha contado nada dos veces.",
-        "linkedRemembered": "Vinculado al pago que registraste. No se ha contado nada dos veces. Desde ahora, un pago de esta cuenta por el mismo importe que el alquiler se concilia solo.",
+        "linkedRemembered": "Vinculado al pago que registraste. No se ha contado nada dos veces. Desde ahora, un pago de este pagador por el mismo importe que el alquiler se concilia solo.",
         "heldForRecorded": "{tenant} tiene un pago de ese importe registrado por esas fechas. Indica si es el mismo pago.",
         "ignored": "Movimiento ignorado. Queda en Ignorados.",
         "restored": "Movimiento de nuevo en Por revisar.",
@@ -2028,14 +2029,15 @@
     },
     "leaseExpiresInDays": "faltan {days}d",
     "payerAccounts": {
-      "title": "Cuentas desde las que se paga",
-      "description": "Las confirmaste tú. Un pago de una de ellas por el mismo importe que el alquiler se concilia con {tenant} solo; cualquier otro importe sigue esperando tu decisión.",
+      "title": "Quién paga el alquiler",
+      "description": "Confirmaste estas cuentas y nombres. Un pago de uno de ellos por lo que debe el mes se concilia con {tenant} solo; cualquier otro importe sigue esperando tu decisión.",
       "ending": "Cuenta terminada en {last4}",
+      "nameLabel": "Nombre en la transferencia",
       "account": "Cuenta",
-      "since": "Memorizada el {date}",
+      "since": "Desde el {date}",
       "forget": "Olvidar",
       "forgetAccount": "Olvidar {account}",
-      "forgotten": "Cuenta olvidada. Sus pagos vuelven a esperar tu decisión."
+      "forgotten": "Olvidado. Sus pagos vuelven a esperar tu decisión."
     }
   },
   "pwa": {
@@ -2269,6 +2271,8 @@
     "unlinkExpense": "Movimiento desvinculado del gasto",
     "rememberPayerAccount": "Cuenta del pagador memorizada",
     "forgetPayerAccount": "Cuenta del pagador olvidada",
+    "rememberPayerName": "Nombre del pagador memorizado",
+    "forgetPayerName": "Nombre del pagador olvidado",
     "applyReconciliationRule": "Regla de conciliación aplicada",
     "bankConnectionCreated": "Banco conectado",
     "bankConnectionDeleted": "Conexión bancaria de prueba eliminada",

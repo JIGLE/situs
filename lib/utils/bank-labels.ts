@@ -31,6 +31,7 @@ export function bankStatusKey(status: string): BankStatusKey | null {
 const SIGNAL_KEY = {
   iban_match: "signals.ibanMatch",
   learned_account: "signals.learnedAccount",
+  learned_name: "signals.learnedName",
   name_match: "signals.nameMatch",
   amount_exact: "signals.amountExact",
   amount_multiple: "signals.amountMultiple",

@@ -394,3 +394,52 @@ describe("suggestions without a payer's account (Millennium BCP)", () => {
     expect(result.suggested).toBeNull();
   });
 });
+
+describe("a payer's name the owner confirmed (learned_name)", () => {
+  const ruben: LeaseCandidate = {
+    leaseId: "ruben",
+    tenantName: "Ruben Alexandre Dores",
+    monthlyRent: 466,
+    learnedNameKeys: ["key-ruben"],
+  };
+  const named = (amount: number, overrides: Partial<TransactionInput> = {}): TransactionInput => ({
+    id: "bcp",
+    amount,
+    bookingDate: new Date("2026-12-03"),
+    counterpartyIbanHash: null,
+    counterpartyName: "RUBEN ALEXANDRE DO",
+    payerNameKey: "key-ruben",
+    reference: null,
+    ...overrides,
+  });
+
+  it("with the rent is enough to allocate", () => {
+    const result = classifyMatch(named(466), [ruben]);
+    expect(result.best?.reasons).toEqual(["learned_name", "amount_exact"]);
+    expect(result.status).toBe("auto_matched");
+  });
+
+  it("with what is left of a part-paid month is enough to allocate", () => {
+    const result = classifyMatch(named(70.3), [{ ...ruben, knownRemainder: 70.3 }]);
+    expect(result.best?.reasons).toEqual(["learned_name", "amount_remainder"]);
+    expect(result.status).toBe("auto_matched");
+  });
+
+  it("with any other amount only suggests", () => {
+    const result = classifyMatch(named(300), [ruben]);
+    expect(result.best?.reasons).toEqual(["name_match"]);
+    expect(result.suggested?.leaseId).toBe("ruben");
+    expect(result.status).toBe("needs_review");
+  });
+
+  it("counts only where the bank sent no account", () => {
+    const score = scoreCandidate(named(466, { counterpartyIbanHash: "hash-other" }), ruben);
+    expect(score.reasons).not.toContain("learned_name");
+    expect(score.confidence).toBeLessThan(AUTO_MATCH_THRESHOLD);
+  });
+
+  it("is not another payer's name", () => {
+    const result = classifyMatch(named(466, { payerNameKey: "key-someone" }), [ruben]);
+    expect(result.status).toBe("needs_review");
+  });
+});

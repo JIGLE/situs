@@ -19,6 +19,11 @@ export interface TransactionInput {
   counterpartyIbanHash?: string | null;
   counterpartyName?: string | null;
   reference?: string | null;
+  /**
+   * The key of the payer's name (`payerNameKey`, lib/services/bank/payer-names.ts), computed by the
+   * service layer: the engine has no key to hash with.
+   */
+  payerNameKey?: string | null;
 }
 
 export interface LeaseCandidate {
@@ -32,6 +37,11 @@ export interface LeaseCandidate {
    * count for more than a known IBAN, but only for the rent itself: see `scoreCandidate`.
    */
   learnedIbanHashes?: string[];
+  /**
+   * Keys of the payers' names the owner confirmed pay this tenant's rent, for a bank that sends no
+   * account (Millennium BCP). They count as a confirmed account does: see `scoreCandidate`.
+   */
+  learnedNameKeys?: string[];
   /** Outstanding remainder of a partially paid period, if any. */
   knownRemainder?: number;
   /** Tokens that identify the property in remittance text (street, unit no.). */
@@ -41,6 +51,7 @@ export interface LeaseCandidate {
 export type MatchReason =
   | "iban_match"
   | "learned_account"
+  | "learned_name"
   | "name_match"
   | "amount_exact"
   | "amount_multiple"
@@ -150,8 +161,16 @@ export function scoreCandidate(txn: TransactionInput, candidate: LeaseCandidate)
   const reasons: MatchReason[] = [];
 
   const exactRent = within(txn.amount, candidate.monthlyRent, AMOUNT_TOLERANCE);
+  const exactRemainder =
+    !exactRent &&
+    candidate.knownRemainder !== undefined &&
+    within(txn.amount, candidate.knownRemainder, AMOUNT_TOLERANCE);
   const ibanHash = txn.counterpartyIbanHash;
   const learned = !!ibanHash && !!candidate.learnedIbanHashes?.includes(ibanHash);
+  const nameKey = txn.payerNameKey;
+  // Only where the bank sent no account: where it did, the account says who paid, and a name it
+  // shares with a payer the owner confirmed is not that payer's account.
+  const learnedName = !ibanHash && !!nameKey && !!candidate.learnedNameKeys?.includes(nameKey);
   if (learned && exactRent) {
     confidence += MATCH_WEIGHTS.learnedAccount;
     reasons.push("learned_account");
@@ -160,7 +179,16 @@ export function scoreCandidate(txn: TransactionInput, candidate: LeaseCandidate)
     reasons.push("iban_match");
   }
 
-  if (txn.counterpartyName && nameMatches(txn.counterpartyName, candidate.tenantName)) {
+  // A name the owner confirmed for this tenant stands where a confirmed account would, for the rent
+  // or for what is left of a month part paid (rent sent in two transfers). Any other amount scores
+  // as the payer's name does, which suggests and never allocates.
+  if (learnedName && !learned && (exactRent || exactRemainder)) {
+    confidence += MATCH_WEIGHTS.learnedAccount;
+    reasons.push("learned_name");
+  } else if (
+    learnedName ||
+    (txn.counterpartyName && nameMatches(txn.counterpartyName, candidate.tenantName))
+  ) {
     confidence += MATCH_WEIGHTS.name;
     reasons.push("name_match");
   }
@@ -168,11 +196,12 @@ export function scoreCandidate(txn: TransactionInput, candidate: LeaseCandidate)
   if (exactRent) {
     confidence += MATCH_WEIGHTS.amount;
     reasons.push("amount_exact");
-  } else if (
-    candidate.knownRemainder !== undefined &&
-    within(txn.amount, candidate.knownRemainder, AMOUNT_TOLERANCE)
-  ) {
-    confidence += MATCH_WEIGHTS.amount / 2;
+  } else if (exactRemainder) {
+    // From a payer the owner confirmed, the rest of the month is the month's amount; from anyone
+    // else it is a hint.
+    confidence += reasons.includes("learned_name")
+      ? MATCH_WEIGHTS.amount
+      : MATCH_WEIGHTS.amount / 2;
     reasons.push("amount_remainder");
   } else if ([2, 3].some((n) => within(txn.amount, candidate.monthlyRent * n, AMOUNT_TOLERANCE))) {
     confidence += MATCH_WEIGHTS.amount / 2;
