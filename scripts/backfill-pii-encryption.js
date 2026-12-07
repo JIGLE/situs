@@ -96,6 +96,7 @@ const PII_FIELDS = {
   owner: ["taxIdentificationNumber", "phone"],
   tenant: ["phone", "taxId", "idDocument"],
   leaseParty: ["taxId", "idDocument"],
+  payerName: ["name"],
 };
 
 async function main() {

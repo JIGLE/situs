@@ -1514,6 +1514,7 @@
       "signals": {
         "ibanMatch": "IBAN noto",
         "learnedAccount": "Conto che hai confermato",
+        "learnedName": "Pagatore che hai confermato",
         "nameMatch": "Il nome corrisponde",
         "amountExact": "Uguale al canone",
         "amountMultiple": "Più canoni",
@@ -1529,9 +1530,9 @@
       },
       "toast": {
         "confirmed": "Pagamento di {tenant} confermato: è stata creata una ricevuta.",
-        "confirmedRemembered": "Pagamento di {tenant} confermato: è stata creata una ricevuta. D'ora in poi un pagamento da questo conto con lo stesso importo dell'affitto viene riconciliato da solo.",
+        "confirmedRemembered": "Pagamento di {tenant} confermato: è stata creata una ricevuta. D'ora in poi un pagamento da questo pagatore con lo stesso importo dell'affitto viene riconciliato da solo.",
         "linked": "Collegato al pagamento che hai registrato. Niente è stato contato due volte.",
-        "linkedRemembered": "Collegato al pagamento che hai registrato. Niente è stato contato due volte. D'ora in poi un pagamento da questo conto con lo stesso importo dell'affitto viene riconciliato da solo.",
+        "linkedRemembered": "Collegato al pagamento che hai registrato. Niente è stato contato due volte. D'ora in poi un pagamento da questo pagatore con lo stesso importo dell'affitto viene riconciliato da solo.",
         "heldForRecorded": "{tenant} ha un pagamento di questo importo registrato in quel periodo. Indica se è lo stesso pagamento.",
         "ignored": "Movimento ignorato. Resta in Ignorati.",
         "restored": "Movimento di nuovo in Da rivedere.",
@@ -2028,14 +2029,15 @@
     },
     "leaseExpiresInDays": "{days}g rimasti",
     "payerAccounts": {
-      "title": "Conti da cui arrivano i pagamenti",
-      "description": "Li hai confermati tu. Un pagamento da uno di questi conti con lo stesso importo dell'affitto viene riconciliato con {tenant} da solo; qualsiasi altro importo resta in attesa di te.",
+      "title": "Chi paga l'affitto",
+      "description": "Hai confermato questi conti e nomi. Un pagamento da uno di essi con quanto dovuto per il mese viene riconciliato con {tenant} da solo; qualsiasi altro importo resta in attesa di te.",
       "ending": "Conto che termina con {last4}",
+      "nameLabel": "Nome nel bonifico",
       "account": "Conto",
-      "since": "Memorizzato il {date}",
+      "since": "Dal {date}",
       "forget": "Dimentica",
       "forgetAccount": "Dimentica {account}",
-      "forgotten": "Conto dimenticato. I suoi pagamenti tornano ad attendere la tua decisione."
+      "forgotten": "Dimenticato. I suoi pagamenti tornano ad attendere la tua decisione."
     }
   },
   "pwa": {
@@ -2269,6 +2271,8 @@
     "unlinkExpense": "Movimento scollegato dalla spesa",
     "rememberPayerAccount": "Conto del pagatore memorizzato",
     "forgetPayerAccount": "Conto del pagatore dimenticato",
+    "rememberPayerName": "Nome del pagatore memorizzato",
+    "forgetPayerName": "Nome del pagatore dimenticato",
     "applyReconciliationRule": "Regola di riconciliazione applicata",
     "bankConnectionCreated": "Banca collegata",
     "bankConnectionDeleted": "Collegamento bancario di prova eliminato",

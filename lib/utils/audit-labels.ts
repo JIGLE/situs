@@ -59,6 +59,8 @@ export const AUDIT_ACTION_KEY = {
   UNLINK_EXPENSE: "unlinkExpense",
   REMEMBER_PAYER_ACCOUNT: "rememberPayerAccount",
   FORGET_PAYER_ACCOUNT: "forgetPayerAccount",
+  REMEMBER_PAYER_NAME: "rememberPayerName",
+  FORGET_PAYER_NAME: "forgetPayerName",
   APPLY_RECONCILIATION_RULE: "applyReconciliationRule",
   BANK_CONNECTION_CREATED: "bankConnectionCreated",
   BANK_CONNECTION_DELETED: "bankConnectionDeleted",

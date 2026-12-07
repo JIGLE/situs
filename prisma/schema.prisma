@@ -78,6 +78,7 @@ model User {
   bankSyncJobs           BankSyncJob[]
   reconciliationRules    ReconciliationRule[]
   payerAccounts          PayerAccount[]
+  payerNames             PayerName[]
   taxAuthorityConnectors TaxAuthorityConnector[]
   taxSubmissionLogs      TaxSubmissionLog[]
 }
@@ -328,6 +329,7 @@ model Tenant {
   documents     Document[]
   rentPeriods   RentPeriod[]
   payerAccounts PayerAccount[]
+  payerNames    PayerName[]
 
   @@unique([userId, email])
   // Performance indexes
@@ -606,6 +608,27 @@ model PayerAccount {
   @@unique([tenantId, ibanHash])
   @@index([userId])
   @@map("payer_accounts")
+}
+
+/// A payer's name the owner confirmed pays a tenant's rent, for a bank that sends no payer account
+/// (Millennium BCP names the payer only in the transfer's text). The bank writes one payer the same
+/// way every time, cut at the same letter, so the name is recognised exactly, by a keyed hash
+/// (lib/services/bank/payer-names.ts), and `name` is kept, encrypted, only to show the owner.
+model PayerName {
+  id                  String   @id @default(cuid())
+  userId              String
+  tenantId            String
+  nameKey             String // keyed hash of the normalised name: matching never reads the name
+  name                String // as the bank wrote it; PII_FIELDS encrypts it
+  sourceTransactionId String?
+  createdAt           DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, nameKey])
+  @@index([userId])
+  @@map("payer_names")
 }
 
 // The instance's own settings, one row (`id` is always "instance"). Sign-up only, for now: who may

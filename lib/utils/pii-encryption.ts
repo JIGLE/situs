@@ -180,6 +180,7 @@ export const PII_FIELDS: Record<string, string[]> = {
   Owner: ["taxIdentificationNumber", "phone"],
   Tenant: ["phone", "taxId", "idDocument"],
   LeaseParty: ["taxId", "idDocument"],
+  PayerName: ["name"],
 };
 
 /**

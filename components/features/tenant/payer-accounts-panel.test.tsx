@@ -37,6 +37,7 @@ interface Reply {
 }
 
 let accounts: unknown[];
+let names: unknown[];
 let onDelete: () => Reply;
 /** While set, a DELETE does not answer until it is released. */
 let gate: Promise<void> | null;
@@ -45,15 +46,18 @@ beforeEach(() => {
   vi.clearAllMocks();
   gate = null;
   accounts = [ANA];
+  names = [];
   onDelete = () => {
     accounts = [];
+    names = [];
     return { body: { data: { forgotten: true } } };
   };
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_url: string, init?: RequestInit) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === "DELETE" && gate) await gate;
-      const reply: Reply = init?.method === "DELETE" ? onDelete() : { body: { data: accounts } };
+      const list = String(url).includes("/payer-names") ? names : accounts;
+      const reply: Reply = init?.method === "DELETE" ? onDelete() : { body: { data: list } };
       const status = reply.status ?? 200;
       return { ok: status < 400, status, statusText: "", json: async () => reply.body } as Response;
     }),
@@ -67,19 +71,43 @@ describe("PayerAccountsPanel", () => {
     accounts = [ANA, BLIND];
     render(<PayerAccountsPanel tenantId="t1" tenantName="Maria Silva" />, { initialLocale: "pt" });
 
-    expect(await screen.findByText("Contas de onde vêm os pagamentos")).toBeInTheDocument();
+    expect(await screen.findByText("Quem paga a renda")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Foram confirmadas por si. Um pagamento de uma destas contas com o mesmo valor da renda é conciliado com Maria Silva automaticamente; qualquer outro valor continua a aguardar a sua decisão.",
+        "Confirmou estas contas e nomes. Um pagamento de um deles com o valor que o mês deve é conciliado com Maria Silva automaticamente; qualquer outro valor continua a aguardar a sua decisão.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("ANA COSTA · Conta terminada em 0154")).toBeInTheDocument();
-    expect(
-      screen.getByText(`Memorizada em ${formatDate(ANA.createdAt, "pt")}`),
-    ).toBeInTheDocument();
+    expect(screen.getByText(`Desde ${formatDate(ANA.createdAt, "pt")}`)).toBeInTheDocument();
     // An account the bank gave neither name nor number for still has a row to forget.
     expect(screen.getByText("Conta")).toBeInTheDocument();
-    expect(calls()).toEqual([["/api/tenants/t1/payer-accounts", "GET"]]);
+    expect(calls()).toEqual([
+      ["/api/tenants/t1/payer-accounts", "GET"],
+      ["/api/tenants/t1/payer-names", "GET"],
+    ]);
+  });
+
+  it("lists a payer's name from the transfer text, and forgets it through its own address", async () => {
+    const user = userEvent.setup();
+    accounts = [];
+    names = [{ id: "name-1", name: "RUBEN ALEXANDRE DO", createdAt: "2026-12-07T00:00:00.000Z" }];
+    render(<PayerAccountsPanel tenantId="t1" tenantName="Ruben Dores" />, { initialLocale: "pt" });
+
+    expect(await screen.findByText("RUBEN ALEXANDRE DO")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Nome na transferência · Desde ${formatDate("2026-12-07T00:00:00.000Z", "pt")}`,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Esquecer RUBEN ALEXANDRE DO" }));
+
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Esquecido. Os pagamentos voltam a aguardar a sua decisão.",
+      ),
+    );
+    expect(calls()).toContainEqual(["/api/tenants/t1/payer-names/name-1", "DELETE"]);
   });
 
   it("draws nothing while no account is remembered", async () => {
@@ -87,7 +115,7 @@ describe("PayerAccountsPanel", () => {
     render(<PayerAccountsPanel tenantId="t1" tenantName="Maria Silva" />, { initialLocale: "pt" });
 
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(screen.queryByText("Contas de onde vêm os pagamentos")).not.toBeInTheDocument();
+    expect(screen.queryByText("Quem paga a renda")).not.toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -103,15 +131,13 @@ describe("PayerAccountsPanel", () => {
 
     await vi.waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
-        "Conta esquecida. Os pagamentos desta conta voltam a aguardar a sua decisão.",
+        "Esquecido. Os pagamentos voltam a aguardar a sua decisão.",
       ),
     );
     expect(calls()).toContainEqual(["/api/tenants/t1/payer-accounts/acc-1", "DELETE"]);
     const sent = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "DELETE");
     expect((sent?.[1]?.headers as Record<string, string>)["X-CSRF-Token"]).toBe("csrf-token");
-    await vi.waitFor(() =>
-      expect(screen.queryByText("Contas de onde vêm os pagamentos")).not.toBeInTheDocument(),
-    );
+    await vi.waitFor(() => expect(screen.queryByText("Quem paga a renda")).not.toBeInTheDocument());
   });
 
   it("does not send the same forgetting twice while one is on its way", async () => {

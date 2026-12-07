@@ -102,6 +102,10 @@ const { prismaMock, store, resetStore } = vi.hoisted(() => {
     payerAccount: {
       findMany: vi.fn(async (): Promise<{ tenantId: string; ibanHash: string }[]> => []),
     },
+    // The payers' names the owner confirmed: none.
+    payerName: {
+      findMany: vi.fn(async (): Promise<{ tenantId: string; nameKey: string }[]> => []),
+    },
     // `findMany` answers what the owner recorded by hand: nothing, unless a test says otherwise.
     receipt: {
       create: vi.fn(async () => ({ id: "receipt-1" })),

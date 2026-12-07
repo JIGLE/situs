@@ -27,6 +27,11 @@ import { isTestConnection } from "@/lib/services/bank/metadata";
 import { linkSureRecurringPayments } from "@/lib/services/expenses/bank-expenses";
 import { payerName } from "@/lib/services/bank/payer-name";
 import {
+  learnedNameKeysByTenant,
+  payerNameKey,
+  rememberPayerName,
+} from "@/lib/services/bank/payer-names";
+import {
   learnedHashesByTenant,
   rememberPayerAccount,
   type ConfirmedMovement,
@@ -142,6 +147,7 @@ export async function buildLeaseCandidates(userId: string): Promise<LeaseCandida
 
   // The accounts the owner confirmed, by tenant: a tenant's new lease inherits them.
   const learnedByTenant = await learnedHashesByTenant(userId);
+  const learnedNamesByTenant = await learnedNameKeysByTenant(userId);
 
   const knownTxns = await prisma.bankTransaction.findMany({
     where: {
@@ -189,6 +195,7 @@ export async function buildLeaseCandidates(userId: string): Promise<LeaseCandida
     monthlyRent: lease.monthlyRent,
     knownIbanHashes: [...(ibansByLease.get(lease.id) ?? [])],
     learnedIbanHashes: learnedByTenant.get(lease.tenantId) ?? [],
+    learnedNameKeys: learnedNamesByTenant.get(lease.tenantId) ?? [],
     knownRemainder: remainderByLease.get(lease.id),
     propertyTokens: [lease.property.name, lease.property.address]
       .filter(Boolean)
@@ -420,6 +427,7 @@ export async function importBankRows(
         counterpartyIbanHash,
         counterpartyName,
         reference: row.reference ?? null,
+        payerNameKey: payerNameKey(counterpartyName),
       };
 
       const warnings: string[] = [];
@@ -684,16 +692,31 @@ async function learnFromConfirmation(
   tenantId: string | null,
   txn: ConfirmedMovement & { bankAccountId: string },
 ): Promise<boolean> {
-  if (!tenantId || !txn.counterpartyIbanHash) return false;
-  try {
-    return await rememberPayerAccount(userId, tenantId, txn);
-  } catch (error) {
-    logger.warn("A confirmed movement's account could not be remembered", {
-      transactionId: txn.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return false;
+  if (!tenantId) return false;
+  let remembered = false;
+  // The account when the bank sent one; the payer's name when it sent none (Millennium BCP), the
+  // only thing such a bank's next payment can be recognised by.
+  if (txn.counterpartyIbanHash) {
+    try {
+      remembered = await rememberPayerAccount(userId, tenantId, txn);
+    } catch (error) {
+      logger.warn("A confirmed movement's account could not be remembered", {
+        transactionId: txn.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
+  if (!txn.counterpartyIbanHash && txn.counterpartyName) {
+    try {
+      remembered = (await rememberPayerName(userId, tenantId, txn)) || remembered;
+    } catch (error) {
+      logger.warn("A confirmed movement's payer name could not be remembered", {
+        transactionId: txn.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return remembered;
 }
 
 /**
@@ -1021,7 +1044,10 @@ export async function rescoreWaitingMovements(userId: string): Promise<number> {
     const counterpartyName = payerName(txn.counterpartyName, txn.reference);
     const result =
       candidates.length > 0
-        ? classifyMatch({ ...txn, counterpartyName }, candidates)
+        ? classifyMatch(
+            { ...txn, counterpartyName, payerNameKey: payerNameKey(counterpartyName) },
+            candidates,
+          )
         : { suggested: null, ambiguous: false };
     const suggestion = result.suggested;
     const warnings = (stored.warnings ?? []).filter((w) => w !== "ambiguous_candidates");

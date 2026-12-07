@@ -72,6 +72,9 @@ export type AuditAction =
   // forgotten when the owner says so.
   | "REMEMBER_PAYER_ACCOUNT"
   | "FORGET_PAYER_ACCOUNT"
+  // The same for a payer's name, for a bank that sends no account (Millennium BCP).
+  | "REMEMBER_PAYER_NAME"
+  | "FORGET_PAYER_NAME"
   | "APPLY_RECONCILIATION_RULE"
   // Live bank connection (PSD2 account information)
   | "BANK_CONNECTION_CREATED"

@@ -333,6 +333,8 @@ describe("recorded payments — real Prisma client + real SQLite file", () => {
     ).toEqual({
       status: "matched_confirmed",
       receiptId: payment.id,
+      // The bank sent a name and no account, so the link teaches the payer's name.
+      remembered: true,
     });
 
     const linked = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: first.id } });
