@@ -16,6 +16,7 @@ const { prismaMock } = vi.hoisted(() => ({
     lease: { findFirst: vi.fn() },
     paymentAllocation: { findMany: vi.fn() },
     bankTransaction: { findMany: vi.fn() },
+    document: { findMany: vi.fn() },
   },
 }));
 
@@ -219,6 +220,7 @@ describe("getRentMonth", () => {
     prismaMock.lease.findFirst.mockResolvedValue(lease);
     prismaMock.paymentAllocation.findMany.mockResolvedValue([]);
     prismaMock.bankTransaction.findMany.mockResolvedValue([]);
+    prismaMock.document.findMany.mockResolvedValue([]);
   });
 
   it("is null for a lease that is not the caller's, and reads nothing else", async () => {
@@ -296,6 +298,7 @@ describe("getRentMonth", () => {
           amount: 800,
           lifecycle: "emitted",
           source: "automation",
+          reciboDocumentId: null,
         },
         movements: [],
       },
@@ -398,6 +401,31 @@ describe("getRentMonth", () => {
           accountLabel: "Conta ordenado",
         },
       ]);
+    });
+
+    it("names the recibo’s PDF for Ver recibo, the newest of the caller's, only where a recibo is on file", async () => {
+      prismaMock.paymentAllocation.findMany.mockResolvedValue([
+        allocation("receipt-1", { financasNumber: "42" }),
+        allocation("receipt-2", { financasNumber: null }),
+      ]);
+      prismaMock.document.findMany.mockResolvedValue([
+        { id: "doc-new", description: "situs-receipt-archive:receipt-1" },
+        { id: "doc-old", description: "situs-receipt-archive:receipt-1" },
+      ]);
+
+      const result = await getRentMonth("user-1", "lease-ze", 2026, 8, NOW);
+
+      expect(result?.payments.map((p) => p.receipt?.reciboDocumentId)).toEqual(["doc-new", null]);
+      expect(prismaMock.document.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: "user-1",
+            type: "receipt",
+            description: { in: ["situs-receipt-archive:receipt-1"] },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+      );
     });
 
     it("reads the movements of the caller's account only, for the receipts of this month's payments", async () => {

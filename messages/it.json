@@ -1610,6 +1610,8 @@
       "uploadRecibo": "Carica ricevuta",
       "fromRecibo": "Dalla ricevuta d'affitto",
       "reciboNumber": "Ricevuta d'affitto n. {number}",
+      "reciboMissing": "Il PDF di questa ricevuta non è archiviato. Caricalo di nuovo dalla matrice dei canoni.",
+      "viewRecibo": "Vedi ricevuta",
       "removeRecibo": "Rimuovi ricevuta",
       "removePayment": "Rimuovi pagamento",
       "removeReciboTitle": "Rimuovere la ricevuta n. {number}?",

@@ -38,6 +38,7 @@ import { getActiveLease } from "@/lib/utils/lease-helpers";
 import { useSaveFailureMessage } from "@/lib/utils/api-error";
 import { TenantRelationshipMap } from "@/components/features/tenant/tenant-relationship-map";
 import { PayerAccountsPanel } from "@/components/features/tenant/payer-accounts-panel";
+import { ReciboLink } from "@/components/features/financial/recibo-link";
 import { StatusMark } from "@/components/ui/status-mark";
 import { leaseEndStatus, paymentStatus } from "@/lib/utils/status-tone";
 
@@ -550,6 +551,11 @@ export function TenantDetailModal({ tenantId, onClose }: TenantDetailModalProps)
                           <p className="text-xs text-[var(--color-muted-foreground)]">
                             {formatDateWithLocale(r.date, locale)}
                           </p>
+                          {r.financasNumber != null ? (
+                            <div className="-ml-2">
+                              <ReciboLink receiptId={r.id} />
+                            </div>
+                          ) : null}
                         </div>
                         <div className="flex items-center gap-2">
                           {r.status === "paid" ? (

@@ -1610,6 +1610,8 @@
       "uploadRecibo": "Carregar recibo",
       "fromRecibo": "Do recibo de renda",
       "reciboNumber": "Recibo de renda n.º {number}",
+      "reciboMissing": "O PDF deste recibo não está guardado. Carregue-o de novo a partir da matriz de rendas.",
+      "viewRecibo": "Ver recibo",
       "removeRecibo": "Remover recibo",
       "removePayment": "Remover pagamento",
       "removeReciboTitle": "Remover o recibo n.º {number}?",

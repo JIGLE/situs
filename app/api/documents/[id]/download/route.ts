@@ -44,12 +44,16 @@ async function handleGet(
     const safeFileName = sanitizeDownloadFilename(file.fileName);
     const encodedFileName = encodeURIComponent(safeFileName);
 
-    // Return file as download
+    // `?inline=1` shows a PDF in the browser ("Ver recibo") instead of saving it. Only a PDF: any
+    // other type stays an attachment, so an uploaded HTML or SVG file never runs on this origin.
+    const inline =
+      request.nextUrl.searchParams.get("inline") === "1" && file.mimeType === "application/pdf";
     return new Response(uint8Array, {
       status: 200,
       headers: {
         "Content-Type": file.mimeType,
-        "Content-Disposition": `attachment; filename="${safeFileName}"; filename*=UTF-8''${encodedFileName}`,
+        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${safeFileName}"; filename*=UTF-8''${encodedFileName}`,
+        "X-Content-Type-Options": "nosniff",
         "Content-Length": file.content.length.toString(),
         "Cache-Control": "private, max-age=3600",
       },

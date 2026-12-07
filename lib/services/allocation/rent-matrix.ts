@@ -8,6 +8,7 @@
  */
 
 import { getPrismaClient } from "@/lib/services/database/database";
+import { findExistingArchives } from "@/lib/services/receipts/archive";
 import { MONEY_EPSILON, round2 } from "@/lib/utils/money";
 import { derivePeriodStatus } from "./engine";
 import type { RentPeriodStatus } from "./types";
@@ -172,6 +173,8 @@ export interface RentMonthPayment {
     source: string;
     /** The recibo's number on the Portal when it was uploaded; "" when on file but unread. */
     financasNumber: string | null;
+    /** The uploaded recibo's PDF (`Document` id), for "Ver recibo"; null when none is on file. */
+    reciboDocumentId: string | null;
   } | null;
   /** Empty for a payment recorded by hand, which no bank movement is linked to. */
   movements: RentMonthMovement[];
@@ -290,6 +293,14 @@ export async function getRentMonth(
         },
       })
     : [];
+  // The recibos' PDFs, for the receipts that carry one.
+  const recibos = await findExistingArchives(userId, [
+    ...new Set(
+      allocations.flatMap((a) =>
+        a.receipt && a.receipt.financasNumber != null ? [a.receipt.id] : [],
+      ),
+    ),
+  ]);
   const movementsOf = (receiptId: string): RentMonthMovement[] =>
     movements
       .filter((m) => m.receiptId === receiptId)
@@ -333,6 +344,8 @@ export async function getRentMonth(
             lifecycle: a.receipt.lifecycle,
             source: a.receipt.source,
             financasNumber: a.receipt.financasNumber,
+            reciboDocumentId:
+              a.receipt.financasNumber != null ? (recibos.get(a.receipt.id) ?? null) : null,
           }
         : null,
       movements: a.receipt ? movementsOf(a.receipt.id) : [],
