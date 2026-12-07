@@ -230,7 +230,7 @@ export function ReceiptUploadSheet({
             row.allowTermChange,
         );
         change(row.key, { done: result.outcome, error: undefined });
-        if (result.outcome === "create" || result.outcome === "attach") registered += 1;
+        if (["create", "attach", "move", "update"].includes(result.outcome)) registered += 1;
       } catch (err) {
         change(row.key, { error: apiError(err) });
         // Signed out: every recibo after this one would be refused the same way. Say so on each
@@ -258,6 +258,7 @@ export function ReceiptUploadSheet({
 
   const describe = (row: Row): { text: string; tone: "plain" | "warn" | "done" } | null => {
     if (row.done === "duplicate") return { text: t("outcome.duplicate"), tone: "done" };
+    if (row.done === "update") return { text: t("outcome.updated"), tone: "done" };
     if (row.done === "paid") {
       return { text: t("outcome.paid", { month: monthLabel(row.month) }), tone: "done" };
     }
@@ -282,6 +283,8 @@ export function ReceiptUploadSheet({
           { text: t("outcome.create", { month }), tone: "plain" };
     }
     if (outcome === "attach") return { text: t("outcome.attach", { month }), tone: "plain" };
+    if (outcome === "move") return { text: t("outcome.move", { month }), tone: "plain" };
+    if (outcome === "update") return { text: t("outcome.update"), tone: "plain" };
     if (outcome === "duplicate") return { text: t("outcome.duplicate"), tone: "done" };
     if (outcome === "paid") return { text: t("outcome.paid", { month }), tone: "done" };
     if (outcome === "no_month" && row.proposed?.inactive) {

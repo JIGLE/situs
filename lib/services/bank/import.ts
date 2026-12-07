@@ -436,6 +436,7 @@ export async function importBankRows(
       let matchConfidence: number | null = null;
       let reasons: string[] = [];
       let appliedRule: { id: string; name: string } | null = null;
+      let reciboToLink: string | null = null;
       let ignored = false;
 
       const duplicateOfId = findPossibleDuplicate(txnInput, knownInputs);
@@ -522,6 +523,9 @@ export async function importBankRows(
         if (recorded.length > 0) {
           status = "needs_review";
           warnings.push("possible_recorded_payment");
+          // One uploaded recibo for this money, and nothing else it could be: the recibo already
+          // says the month was paid, so the movement is that payment, linked once it is stored.
+          if (recorded.length === 1 && recorded[0].referenceMonth) reciboToLink = recorded[0].id;
         }
       }
 
@@ -562,6 +566,21 @@ export async function importBankRows(
         });
       }
 
+      let linkedToRecibo = false;
+      if (reciboToLink) {
+        try {
+          await linkToRecordedPayment(userId, txn, reciboToLink);
+          linkedToRecibo = true;
+        } catch (err) {
+          // A link refused (another movement took that recibo first) leaves the row waiting,
+          // with the recibo offered, which is where it was going without this.
+          logger.warn("A movement could not be linked to its recibo", {
+            transactionId: txn.id,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+
       if (status === "auto_matched" && suggestedLeaseId) {
         await createReceiptAndAllocate(userId, suggestedLeaseId, {
           id: txn.id,
@@ -576,6 +595,9 @@ export async function importBankRows(
           resourceId: txn.id,
           details: { leaseId: suggestedLeaseId, confidence: matchConfidence, reasons },
         });
+        summary.autoMatched += 1;
+      } else if (linkedToRecibo) {
+        // Reconciled with its recibo: nothing for the owner to do.
         summary.autoMatched += 1;
       } else if (status === "needs_review") {
         summary.needsReview += 1;

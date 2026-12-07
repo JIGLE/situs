@@ -536,4 +536,163 @@ describe("recibos de renda uploaded — real Prisma client + real SQLite file", 
       reason: "receipt_no_recibo",
     });
   });
+
+  /** A rent payment the bank brought in on `day`, allocated by the waterfall (oldest month first). */
+  async function bankPayment(w: Awaited<ReturnType<typeof world>>, day: string, amount = RENT) {
+    const receipt = await prisma.receipt.create({
+      data: {
+        userId: w.user.id,
+        tenantId: w.tenant.id,
+        propertyId: w.property.id,
+        leaseId: w.lease.id,
+        amount,
+        date: new Date(`${day}T00:00:00.000Z`),
+        type: "rent",
+        status: "paid",
+        lifecycle: "draft",
+        source: "automation",
+      },
+    });
+    const connection = await prisma.bankConnection.create({
+      data: { userId: w.user.id, institutionName: "Banco Teste" },
+    });
+    const account = await prisma.bankAccount.create({
+      data: { connectionId: connection.id, userId: w.user.id, label: "Conta" },
+    });
+    await prisma.bankTransaction.create({
+      data: {
+        userId: w.user.id,
+        bankAccountId: account.id,
+        fingerprint: `fp-${receipt.id}`,
+        amount,
+        bookingDate: new Date(`${day}T00:00:00.000Z`),
+        status: "auto_matched",
+        receiptId: receipt.id,
+      },
+    });
+    await allocation.allocateReceipt(receipt.id);
+    return receipt;
+  }
+
+  /** Every month before `upTo` paid by hand, so the waterfall's oldest open month is `upTo`. */
+  async function payBefore(w: Awaited<ReturnType<typeof world>>, upTo: number) {
+    for (let month = 1; month < upTo; month++) {
+      const r = await prisma.receipt.create({
+        data: {
+          userId: w.user.id,
+          tenantId: w.tenant.id,
+          propertyId: w.property.id,
+          leaseId: w.lease.id,
+          amount: RENT,
+          date: new Date(Date.UTC(2026, month - 1, 2)),
+          type: "rent",
+          status: "paid",
+          referenceMonth: `2026-${String(month).padStart(2, "0")}`,
+        },
+      });
+      await allocation.allocateReceipt(r.id);
+    }
+  }
+
+  it("moves a bank payment the waterfall put on an older month to the month its recibo names", async () => {
+    const w = await world("move");
+    await payBefore(w, 10);
+    // October is unpaid, so November's transfer filled October.
+    const fromBank = await bankPayment(w, "2026-11-03");
+    expect((await monthRow(w.lease.id, 10)).allocatedAmount).toBe(RENT);
+
+    const proposal = await lib.proposeReceipt(w.user.id, recibo("2026-11"));
+    expect(proposal.outcome).toBe("move");
+
+    const result = await lib.registerReceipt(w.user.id, {
+      leaseId: w.lease.id,
+      month: { year: 2026, month: 11 },
+      parsed: recibo("2026-11"),
+      pdf: PDF,
+      fileName: "recibo.pdf",
+    });
+
+    expect(result).toEqual({ outcome: "move", receiptIds: [fromBank.id], movedFrom: ["2026-10"] });
+    // One payment, now on November; October owes again (delayed, never skipped).
+    expect((await monthRow(w.lease.id, 11)).allocatedAmount).toBe(RENT);
+    expect((await monthRow(w.lease.id, 10)).allocatedAmount).toBe(0);
+    expect(await prisma.receipt.count({ where: { leaseId: w.lease.id, source: "financas" } })).toBe(
+      0,
+    );
+    expect(await prisma.receipt.findUniqueOrThrow({ where: { id: fromBank.id } })).toMatchObject({
+      financasNumber: "n-2026-11",
+      lifecycle: "emitted",
+      referenceMonth: "2026-11",
+    });
+    expect(await findExistingArchive(w.user.id, fromBank.id)).not.toBeNull();
+
+    // Removing the recibo puts the payment back where it was.
+    expect(await lib.removeRecibo(w.user.id, fromBank.id)).toEqual({
+      deleted: [],
+      detached: [fromBank.id],
+    });
+    expect((await monthRow(w.lease.id, 10)).allocatedAmount).toBe(RENT);
+    expect((await monthRow(w.lease.id, 11)).allocatedAmount).toBe(0);
+    expect(await prisma.receipt.findUniqueOrThrow({ where: { id: fromBank.id } })).toMatchObject({
+      financasNumber: null,
+      lifecycle: "draft",
+    });
+  });
+
+  it("moves no payment of another amount, or booked far from the recibo's month", async () => {
+    const w = await world("no-move");
+    await payBefore(w, 6);
+    await bankPayment(w, "2026-06-03", RENT - 50);
+    await bankPayment(w, "2026-06-04", 50);
+    // A transfer booked in March paid nothing of November.
+    const far = await world("no-move-far");
+    await bankPayment(far, "2026-03-02");
+
+    expect((await lib.proposeReceipt(w.user.id, recibo("2026-07"))).outcome).toBe("create");
+    expect((await lib.proposeReceipt(far.user.id, recibo("2026-11"))).outcome).toBe("create");
+  });
+
+  it("overwrites a recibo uploaded again with another amount or date, and changes nothing when it is the same", async () => {
+    const w = await world("update");
+    await payBefore(w, 4);
+    const first = await upload(w, 4);
+    const [receiptId] = first.receiptIds;
+    const oldArchive = await findExistingArchive(w.user.id, receiptId);
+
+    const same = await lib.registerReceipt(w.user.id, {
+      leaseId: w.lease.id,
+      month: { year: 2026, month: 4 },
+      parsed: recibo("2026-04"),
+      pdf: PDF,
+      fileName: "recibo.pdf",
+    });
+    expect(same.outcome).toBe("duplicate");
+    expect(await findExistingArchive(w.user.id, receiptId)).toBe(oldArchive);
+
+    const corrected = recibo("2026-04", { rent: 700, received: 700, receivedOn: "2026-04-08" });
+    expect((await lib.proposeReceipt(w.user.id, corrected)).outcome).toBe("update");
+    const updated = await lib.registerReceipt(w.user.id, {
+      leaseId: w.lease.id,
+      month: { year: 2026, month: 4 },
+      parsed: corrected,
+      pdf: Buffer.from("%PDF-1.4 recibo corrigido"),
+      fileName: "recibo.pdf",
+    });
+
+    expect(updated).toEqual({ outcome: "update", receiptIds: [receiptId] });
+    expect(await prisma.receipt.count({ where: { leaseId: w.lease.id, source: "financas" } })).toBe(
+      1,
+    );
+    const receipt = await prisma.receipt.findUniqueOrThrow({ where: { id: receiptId } });
+    expect(receipt.amount).toBe(700);
+    expect(receipt.date.toISOString().slice(0, 10)).toBe("2026-04-08");
+    expect((await monthRow(w.lease.id, 4)).allocatedAmount).toBe(700);
+    const newArchive = await findExistingArchive(w.user.id, receiptId);
+    expect(newArchive).not.toBe(oldArchive);
+    expect(
+      await prisma.document.count({
+        where: { userId: w.user.id, description: { endsWith: receiptId } },
+      }),
+    ).toBe(1);
+  });
 });

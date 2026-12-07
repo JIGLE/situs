@@ -8,7 +8,15 @@
  *  - **attach**: a payment is already on the month (a bank movement or one recorded by hand), so
  *    no money is added: those receipts take the recibo's number, and a draft from the bank is
  *    marked emitted, which is what issuing the recibo on the Portal means.
- *  - **duplicate**: this recibo number is already on the contract, so nothing changes.
+ *  - **move**: nothing paid the month, but a bank payment of the recibo's amount, booked around
+ *    it and with no recibo yet, went to another month (the waterfall fills the oldest open month
+ *    first). The recibo names its month, so that payment moves there: the other month owes again,
+ *    which is "delayed, never skipped". Then it takes the recibo as in **attach**.
+ *  - **duplicate**: this recibo number is already on the contract and nothing on it differs, so
+ *    nothing changes.
+ *  - **update**: this recibo number is already on the contract but says another amount or date
+ *    on a payment the recibo made: the recibo is overwritten (money, date and PDF), never added
+ *    twice.
  *
  * Either way the uploaded PDF becomes the receipt's archive (`findExistingArchive`), so the
  * Receipts list serves the recibo itself. `Receipt.financasNumber` set is what the matrix shows
@@ -36,6 +44,7 @@ import { partiesByLease } from "@/lib/services/database/lease-parties";
 import {
   allocateReceipt,
   auditLeasePeriodSync,
+  reverseAllocationsForReceipt,
   syncLeasePeriods,
 } from "@/lib/services/allocation/service";
 import { logAudit } from "@/lib/services/audit-log";
@@ -64,7 +73,7 @@ import { ConflictError, ResourceNotFoundError } from "@/lib/utils/error-handling
  * it to another month the recibo does not name.
  */
 export type ReceiptUploadOutcome =
-  "create" | "extend" | "attach" | "duplicate" | "paid" | "no_month";
+  "create" | "extend" | "attach" | "move" | "duplicate" | "update" | "paid" | "no_month";
 
 /** The contract's new term, when the recibo's month lies outside it ("YYYY-MM-DD"). */
 export interface TermChange {
@@ -175,8 +184,109 @@ interface MonthState {
   unnumbered: { id: string; lifecycle: string }[];
   term?: TermChange;
   inactive?: boolean;
-  /** `duplicate`: the receipt that already carries this recibo's number. */
+  /** `duplicate`/`update`: the receipt that already carries this recibo's number. */
   sameReceiptId?: string;
+  /** `move`: the bank payment that moves to this month. */
+  movable?: MovablePayment;
+}
+
+interface MovablePayment {
+  id: string;
+  lifecycle: string;
+  referenceMonth: string | null;
+}
+
+/** A bank payment a recibo may move to its month: booked from a month before it to two after. */
+const MOVE_MONTHS_BEFORE = 1;
+const MOVE_MONTHS_AFTER = 2;
+
+const monthIndex = (year: number, month: number) => year * 12 + (month - 1);
+
+/**
+ * The bank payment a recibo for `month` would move there: on the same contract, of the recibo's
+ * amount to the cent, with no recibo of its own, booked around the month, and paying other months
+ * only. The nearest to the month wins.
+ */
+async function movablePayment(
+  userId: string,
+  leaseId: string,
+  month: ReceiptMonth,
+  periodId: string,
+  amount: number | null,
+): Promise<MovablePayment | null> {
+  if (!amount || amount <= MONEY_EPSILON) return null;
+  const prisma = getPrismaClient();
+  const target = monthIndex(month.year, month.month);
+  const from = new Date(Date.UTC(month.year, month.month - 1 - MOVE_MONTHS_BEFORE, 1));
+  const to = new Date(Date.UTC(month.year, month.month + MOVE_MONTHS_AFTER, 1));
+  const candidates = await prisma.receipt.findMany({
+    where: {
+      userId,
+      leaseId,
+      type: "rent",
+      status: "paid",
+      financasNumber: null,
+      lifecycle: { notIn: ["voided", "submitted", "accepted"] },
+      amount: { gte: amount - MONEY_EPSILON, lte: amount + MONEY_EPSILON },
+      date: { gte: from, lt: to },
+    },
+    select: {
+      id: true,
+      lifecycle: true,
+      referenceMonth: true,
+      date: true,
+      allocations: { where: { reversedAt: null }, select: { rentPeriodId: true } },
+    },
+  });
+  if (candidates.length === 0) return null;
+  const banked = new Set(
+    (
+      await prisma.bankTransaction.findMany({
+        where: { userId, receiptId: { in: candidates.map((c) => c.id) } },
+        select: { receiptId: true },
+      })
+    ).map((t) => t.receiptId),
+  );
+  const fits = candidates
+    .filter(
+      (c) =>
+        banked.has(c.id) &&
+        c.allocations.length > 0 &&
+        c.allocations.every((a) => a.rentPeriodId !== periodId),
+    )
+    .sort(
+      (a, b) =>
+        Math.abs(monthIndex(a.date.getUTCFullYear(), a.date.getUTCMonth() + 1) - target) -
+          Math.abs(monthIndex(b.date.getUTCFullYear(), b.date.getUTCMonth() + 1) - target) ||
+        a.date.getTime() - b.date.getTime(),
+    );
+  const [best] = fits;
+  return best
+    ? { id: best.id, lifecycle: best.lifecycle, referenceMonth: best.referenceMonth }
+    : null;
+}
+
+const sameDay = (date: Date, day: string | null) => !day || isoDay(date) === day;
+
+/**
+ * Whether a recibo uploaded again says something else than the one on file: another amount or
+ * date on a payment the recibo made. A payment from the bank keeps what the bank said, and the PDF
+ * is not compared, since the Portal may draw the same recibo anew on every download.
+ */
+async function reciboDiffers(
+  userId: string,
+  receiptId: string,
+  parsed: ParsedRentReceipt,
+): Promise<boolean> {
+  const prisma = getPrismaClient();
+  const receipt = await prisma.receipt.findFirst({
+    where: { id: receiptId, userId },
+    select: { amount: true, date: true, source: true },
+  });
+  if (!receipt || receipt.source !== FINANCAS_SOURCE) return false;
+  const amount = parsed.rent ?? parsed.received;
+  if (amount && Math.abs(amount - receipt.amount) > MONEY_EPSILON) return true;
+  return !sameDay(receipt.date, parsed.receivedOn ?? parsed.issuedOn);
 }
 
 interface TermLease {
@@ -221,6 +331,7 @@ async function monthState(
   lease: TermLease,
   month: ReceiptMonth,
   number: string | null,
+  amount: number | null = null,
 ): Promise<MonthState> {
   const prisma = getPrismaClient();
   const leaseId = lease.id;
@@ -264,7 +375,10 @@ async function monthState(
   };
   if (paying.length === 0) {
     const settled = period.allocatedAmount >= period.dueAmount - MONEY_EPSILON;
-    return { ...base, outcome: settled && !base.waived ? "paid" : "create", unnumbered: [] };
+    if (settled && !base.waived) return { ...base, outcome: "paid", unnumbered: [] };
+    const movable = await movablePayment(userId, leaseId, month, period.id, amount);
+    if (movable) return { ...base, outcome: "move", unnumbered: [], movable };
+    return { ...base, outcome: "create", unnumbered: [] };
   }
   const unnumbered = [
     ...new Map(paying.filter((r) => !r.financasNumber).map((r) => [r.id, r])).values(),
@@ -296,8 +410,12 @@ export async function proposeReceipt(
           },
           month,
           parsed.number,
+          parsed.rent ?? parsed.received,
         )
       : null;
+  if (state?.outcome === "duplicate" && state.sameReceiptId) {
+    if (await reciboDiffers(userId, state.sameReceiptId, parsed)) state.outcome = "update";
+  }
   // A waived month takes the recibo's rent, so only a tracked month's rent can differ from it.
   const due = state && !state.waived ? state.dueAmount : null;
   return {
@@ -332,6 +450,8 @@ export interface RegisterReceiptInput {
 
 export interface RegisterReceiptResult {
   outcome: Exclude<ReceiptUploadOutcome, "no_month" | "extend">;
+  /** `move`: the months the bank payment paid before the recibo moved it ("YYYY-MM"). */
+  movedFrom?: string[];
   receiptIds: string[];
 }
 
@@ -356,7 +476,8 @@ export async function registerReceipt(
   if (!lease) throw new ResourceNotFoundError("Lease");
 
   const { parsed, month } = input;
-  let state = await monthState(userId, lease, month, parsed.number);
+  const reciboAmount = parsed.rent ?? parsed.received;
+  let state = await monthState(userId, lease, month, parsed.number, reciboAmount);
   if (state.outcome === "no_month") {
     throw new ConflictError("The contract has no rent for that month", "receipt_month_untracked");
   }
@@ -371,6 +492,14 @@ export async function registerReceipt(
       tenantId: lease.tenantId,
     });
 
+  if (
+    state.outcome === "duplicate" &&
+    state.sameReceiptId &&
+    (await reciboDiffers(userId, state.sameReceiptId, parsed))
+  ) {
+    return updateRecibo(userId, state.sameReceiptId, input, archive);
+  }
+
   if (state.outcome === "duplicate" || state.outcome === "paid") {
     // The recibo is on file but its PDF is not: an earlier upload stopped after the payment was
     // written (the storage it files PDFs in could not be written). Uploading it again files it.
@@ -378,6 +507,10 @@ export async function registerReceipt(
       await archive(state.sameReceiptId);
     }
     return { outcome: state.outcome, receiptIds: [] };
+  }
+
+  if (state.outcome === "move" && state.movable && state.periodId) {
+    return moveToRecibo(userId, lease.id, state, input, archive);
   }
 
   if (state.outcome === "attach") {
@@ -411,7 +544,7 @@ export async function registerReceipt(
     return { outcome: "attach", receiptIds: state.unnumbered.map((r) => r.id) };
   }
 
-  const amount = parsed.rent ?? parsed.received;
+  const amount = reciboAmount;
   if (!amount || amount <= MONEY_EPSILON) {
     throw new ConflictError("The recibo's amount could not be read", "receipt_amount_unknown");
   }
@@ -493,6 +626,129 @@ export async function registerReceipt(
   return { outcome: "create", receiptIds: [receipt.id] };
 }
 
+type Archive = (receiptId: string) => Promise<{ id: string }>;
+
+/** The months ("YYYY-MM") a receipt's live allocations pay, oldest first. */
+async function monthsPaidBy(receiptId: string): Promise<string[]> {
+  const prisma = getPrismaClient();
+  const rows = await prisma.paymentAllocation.findMany({
+    where: { receiptId, reversedAt: null },
+    select: { rentPeriod: { select: { year: true, month: true } } },
+  });
+  return [...new Set(rows.map((r) => monthKey(r.rentPeriod)))].sort();
+}
+
+/**
+ * `move`: a bank payment the waterfall put on another month pays the recibo's month instead. The
+ * PDF is filed first, so a storage failure moves no money. The month it leaves owes again.
+ */
+async function moveToRecibo(
+  userId: string,
+  leaseId: string,
+  state: MonthState,
+  input: RegisterReceiptInput,
+  archive: Archive,
+): Promise<RegisterReceiptResult> {
+  const prisma = getPrismaClient();
+  const { parsed, month } = input;
+  const payment = state.movable!;
+  const periodId = state.periodId!;
+  const movedFrom = await monthsPaidBy(payment.id);
+  await archive(payment.id);
+  await reverseAllocationsForReceipt(payment.id, "financas_receipt_month");
+  if (state.waived) {
+    const amount = parsed.rent ?? parsed.received;
+    await prisma.rentPeriod.update({
+      where: { id: periodId },
+      data: { status: "upcoming", ...(amount ? { dueAmount: amount } : {}) },
+    });
+  }
+  await prisma.receipt.update({
+    where: { id: payment.id },
+    data: { referenceMonth: monthKey(month), financasNumber: parsed.number ?? "" },
+  });
+  await allocateReceipt(payment.id);
+  if (payment.lifecycle === "draft" || payment.lifecycle === "review") {
+    await transitionReceipt(userId, payment.id, "emitted");
+  }
+  await logAudit({
+    userId,
+    action: "UPLOAD_FINANCAS_RECEIPT",
+    resourceType: "lease",
+    resourceId: leaseId,
+    details: {
+      outcome: "attach",
+      moved: true,
+      month: monthKey(month),
+      number: parsed.number,
+      receiptIds: [payment.id],
+      lifecycles: { [payment.id]: payment.lifecycle },
+      // What removing the recibo puts back: the payment returns to the months it paid before.
+      movedFrom: { [payment.id]: movedFrom },
+      wasWaived: state.waived,
+    },
+  });
+  return { outcome: "move", receiptIds: [payment.id], movedFrom };
+}
+
+/**
+ * `update`: the recibo is already on file and says another amount or date. The payment it made
+ * takes them (its money is reallocated, to the same month first) and the new PDF replaces the old
+ * one. Nothing is added twice.
+ */
+async function updateRecibo(
+  userId: string,
+  receiptId: string,
+  input: RegisterReceiptInput,
+  archive: Archive,
+): Promise<RegisterReceiptResult> {
+  const prisma = getPrismaClient();
+  const { parsed } = input;
+  const receipt = await prisma.receipt.findFirstOrThrow({
+    where: { id: receiptId, userId },
+    select: { id: true, amount: true, date: true, source: true, referenceMonth: true },
+  });
+  const oldArchives = await prisma.document.findMany({
+    where: { userId, type: "receipt", description: `${ARCHIVE_MARKER_PREFIX}${receiptId}` },
+    select: { id: true },
+  });
+  // The new PDF first: if it cannot be stored, the recibo on file stays as it was.
+  const filed = await archive(receiptId);
+  const before = { amount: receipt.amount, date: isoDay(receipt.date) };
+  const after = { ...before };
+  if (receipt.source === FINANCAS_SOURCE) {
+    const amount = parsed.rent ?? parsed.received;
+    const day = parsed.receivedOn ?? parsed.issuedOn;
+    if (amount && amount > MONEY_EPSILON) after.amount = amount;
+    if (day) after.date = day;
+    if (after.amount !== before.amount || after.date !== before.date) {
+      const months = await monthsPaidBy(receiptId);
+      await reverseAllocationsForReceipt(receiptId, "financas_receipt_updated");
+      await prisma.receipt.update({
+        where: { id: receiptId },
+        data: {
+          amount: after.amount,
+          date: new Date(`${after.date}T00:00:00.000Z`),
+          referenceMonth: months[0] ?? receipt.referenceMonth ?? monthKey(input.month),
+        },
+      });
+      await allocateReceipt(receiptId);
+    }
+  }
+  await removeDocuments(
+    userId,
+    oldArchives.map((d) => d.id).filter((id) => id !== filed.id),
+  );
+  await logAudit({
+    userId,
+    action: "UPLOAD_FINANCAS_RECEIPT",
+    resourceType: "receipt",
+    resourceId: receiptId,
+    details: { outcome: "update", number: parsed.number, before, after },
+  });
+  return { outcome: "update", receiptIds: [receiptId] };
+}
+
 /** `Receipt.source` of a receipt an uploaded recibo created: the recibo is the payment. */
 export const FINANCAS_SOURCE = "financas";
 
@@ -566,6 +822,7 @@ export async function removeRecibo(userId: string, receiptId: string): Promise<R
   });
   const created = new Map<string, { wasWaived: boolean }>();
   const lifecycles = new Map<string, string>();
+  const movedFrom = new Map<string, { months: string[]; wasWaived: boolean }>();
   for (const row of uploads) {
     let details: Record<string, unknown> = {};
     try {
@@ -585,6 +842,20 @@ export async function removeRecibo(userId: string, receiptId: string): Promise<R
     ) {
       for (const [id, stage] of Object.entries(details.lifecycles as Record<string, unknown>)) {
         if (typeof stage === "string" && !lifecycles.has(id)) lifecycles.set(id, stage);
+      }
+    }
+    if (
+      details.outcome === "attach" &&
+      details.movedFrom &&
+      typeof details.movedFrom === "object"
+    ) {
+      for (const [id, months] of Object.entries(details.movedFrom as Record<string, unknown>)) {
+        if (Array.isArray(months) && !movedFrom.has(id)) {
+          movedFrom.set(id, {
+            months: months.filter((m): m is string => typeof m === "string"),
+            wasWaived: details.wasWaived === true,
+          });
+        }
       }
     }
   }
@@ -625,6 +896,23 @@ export async function removeRecibo(userId: string, receiptId: string): Promise<R
           ...(before === "draft" || before === "review" ? { lifecycle: before } : {}),
         },
       });
+      // A payment the recibo moved goes back to the months it paid before.
+      const moved = movedFrom.get(receipt.id);
+      if (moved && moved.months.length > 0) {
+        const left = await prisma.paymentAllocation.findMany({
+          where: { receiptId: receipt.id, reversedAt: null },
+          select: { rentPeriodId: true },
+        });
+        await reverseAllocationsForReceipt(receipt.id, "financas_receipt_removed");
+        await prisma.receipt.update({
+          where: { id: receipt.id },
+          data: { referenceMonth: moved.months[0] },
+        });
+        await allocateReceipt(receipt.id);
+        if (moved.wasWaived) {
+          for (const periodId of new Set(left.map((p) => p.rentPeriodId))) await rewaive(periodId);
+        }
+      }
       result.detached.push(receipt.id);
     }
   }
