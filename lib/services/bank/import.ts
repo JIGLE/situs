@@ -25,6 +25,7 @@ import { encryptPII } from "@/lib/utils/pii-encryption";
 import { allocateReceipt } from "@/lib/services/allocation/service";
 import { isTestConnection } from "@/lib/services/bank/metadata";
 import { linkSureRecurringPayments } from "@/lib/services/expenses/bank-expenses";
+import { payerName } from "@/lib/services/bank/payer-name";
 import {
   learnedHashesByTenant,
   rememberPayerAccount,
@@ -405,12 +406,19 @@ export async function importBankRows(
       }
 
       const bookingDate = new Date(`${row.bookingDate}T00:00:00.000Z`);
+      // A bank that names no payer (Millennium BCP) names them in the transfer's text. Read after
+      // the fingerprint, which stays the bank's row as sent, so a movement seen again still dedupes.
+      // Money going out names a payee, never a payer, so only money coming in is read.
+      const counterpartyName =
+        row.amount > 0
+          ? payerName(row.counterpartyName, row.reference)
+          : (row.counterpartyName ?? null);
       const txnInput: TransactionInput = {
         id: fingerprint, // engine only needs a distinct id pre-insert
         amount: row.amount,
         bookingDate,
         counterpartyIbanHash,
-        counterpartyName: row.counterpartyName ?? null,
+        counterpartyName,
         reference: row.reference ?? null,
       };
 
@@ -453,10 +461,10 @@ export async function importBankRows(
 
         if (!appliedRule) {
           const result = classifyMatch(txnInput, candidates);
-          if (result.best && result.best.confidence >= 0.5) {
-            suggestedLeaseId = result.best.leaseId;
-            matchConfidence = result.best.confidence;
-            reasons = [...result.best.reasons];
+          if (result.suggested) {
+            suggestedLeaseId = result.suggested.leaseId;
+            matchConfidence = result.suggested.confidence;
+            reasons = [...result.suggested.reasons];
           }
           if (result.ambiguous) warnings.push("ambiguous_candidates");
           status = result.status;
@@ -518,7 +526,7 @@ export async function importBankRows(
           amount: row.amount,
           bookingDate,
           valueDate: row.valueDate ? new Date(`${row.valueDate}T00:00:00.000Z`) : null,
-          counterpartyName: row.counterpartyName ?? null,
+          counterpartyName,
           counterpartyIban: row.counterpartyIban ? encryptPII(row.counterpartyIban) : null,
           counterpartyIbanHash,
           reference: row.reference ?? null,
@@ -551,7 +559,7 @@ export async function importBankRows(
           id: txn.id,
           amount: row.amount,
           bookingDate,
-          counterpartyName: row.counterpartyName,
+          counterpartyName,
         });
         await logAudit({
           userId,
@@ -596,6 +604,14 @@ export async function importBankRows(
     where: { id: connectionId },
     data: { lastSyncAt: new Date() },
   });
+
+  // Movements imported before the payer could be read, or before a contract they pay existed, are
+  // scored again. A failure here costs suggestions, never the import, so it is only logged.
+  try {
+    await rescoreWaitingMovements(userId);
+  } catch (err) {
+    logger.error("Re-scoring waiting bank movements failed", err);
+  }
 
   await logAudit({
     userId,
@@ -945,4 +961,92 @@ export async function applyTransactionAction(
     ? false
     : await learnFromConfirmation(userId, lease.tenantId, txn);
   return { status: "matched_confirmed", receiptId, ...(remembered ? { remembered } : {}) };
+}
+
+/** What a waiting movement's stored `matchReasons` holds. */
+interface StoredMatchReasons {
+  reasons?: string[];
+  warnings?: string[];
+  rule?: string | null;
+}
+
+function readMatchReasons(value: string | null): StoredMatchReasons {
+  if (!value) return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? (parsed as StoredMatchReasons) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Score the movements still waiting for the owner again, against today's contracts: money coming in
+ * that nobody confirmed, ignored, linked or put under a rule. A movement whose bank named no payer
+ * takes the one its text names, as a new import does. Only the suggestion changes: nothing is
+ * allocated here, whatever the score, because the owner has these in front of them and an
+ * allocation they did not see would move the rent matrix under them. Returns how many changed.
+ */
+export async function rescoreWaitingMovements(userId: string): Promise<number> {
+  const prisma = getPrismaClient();
+  const waiting = await prisma.bankTransaction.findMany({
+    where: {
+      userId,
+      status: "needs_review",
+      amount: { gt: 0 },
+      receiptId: null,
+      expenseId: null,
+    },
+    select: {
+      id: true,
+      amount: true,
+      bookingDate: true,
+      counterpartyName: true,
+      counterpartyIbanHash: true,
+      reference: true,
+      suggestedLeaseId: true,
+      matchConfidence: true,
+      matchReasons: true,
+    },
+  });
+  if (waiting.length === 0) return 0;
+  const candidates = await buildLeaseCandidates(userId);
+
+  let changed = 0;
+  for (const txn of waiting) {
+    const stored = readMatchReasons(txn.matchReasons);
+    // A rule decided this one; the owner wrote the rule.
+    if (stored.rule) continue;
+
+    const counterpartyName = payerName(txn.counterpartyName, txn.reference);
+    const result =
+      candidates.length > 0
+        ? classifyMatch({ ...txn, counterpartyName }, candidates)
+        : { suggested: null, ambiguous: false };
+    const suggestion = result.suggested;
+    const warnings = (stored.warnings ?? []).filter((w) => w !== "ambiguous_candidates");
+    if (result.ambiguous) warnings.push("ambiguous_candidates");
+    const reasons = suggestion ? [...suggestion.reasons] : [];
+    const matchReasons = JSON.stringify({ reasons, warnings, rule: null });
+
+    const same =
+      txn.counterpartyName === counterpartyName &&
+      txn.suggestedLeaseId === (suggestion?.leaseId ?? null) &&
+      txn.matchConfidence === (suggestion?.confidence ?? null) &&
+      txn.matchReasons === matchReasons;
+    if (same) continue;
+
+    // Only while it still waits: the owner may have acted on it since it was read.
+    const { count } = await prisma.bankTransaction.updateMany({
+      where: { id: txn.id, userId, status: "needs_review", receiptId: null },
+      data: {
+        counterpartyName,
+        suggestedLeaseId: suggestion?.leaseId ?? null,
+        matchConfidence: suggestion?.confidence ?? null,
+        matchReasons,
+      },
+    });
+    changed += count;
+  }
+  return changed;
 }

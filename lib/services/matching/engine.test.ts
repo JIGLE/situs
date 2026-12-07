@@ -6,6 +6,7 @@ import {
   classifyMatch,
   findPossibleDuplicate,
   findRecordedPayments,
+  nameMatches,
   parseReferenceMonth,
   scoreCandidate,
   type LeaseCandidate,
@@ -304,5 +305,92 @@ describe("parseReferenceMonth", () => {
 
   it("returns null when no month token exists (wrong-reference guard input)", () => {
     expect(parseReferenceMonth("transferencia familiar")).toBeNull();
+  });
+});
+
+describe("nameMatches", () => {
+  it("finds a tenant whose long name the bank cut short", () => {
+    expect(nameMatches("Sofia Paula Valadas Ferrei", "Sofia Paula Valadas Ferreira")).toBe(true);
+    expect(nameMatches("JOANA FILIPA DA COST", "Joana Costa")).toBe(true);
+    expect(nameMatches("SINGH E SHARMA LDA", "Singh e Sharma, Lda.")).toBe(true);
+  });
+
+  it("finds a payer who uses fewer of their names", () => {
+    expect(nameMatches("SOFIA FERREIRA", "Sofia Paula Valadas Ferreira")).toBe(true);
+  });
+
+  it("does not take one shared surname, or a particle, for the same person", () => {
+    expect(nameMatches("Maria da Silva", "Ana da Silva")).toBe(false);
+    expect(nameMatches("RUBEN ALEXANDRE DO", "Joana do Carmo")).toBe(false);
+    expect(nameMatches("ALFA LDA", "Beta Lda")).toBe(false);
+  });
+
+  it("only cuts the last word, and not to one or two letters", () => {
+    expect(nameMatches("SOF PAULA", "Sofia Paula")).toBe(false);
+    expect(nameMatches("ANA C", "Ana Costa")).toBe(false);
+  });
+});
+
+describe("suggestions without a payer's account (Millennium BCP)", () => {
+  const sofia: LeaseCandidate = {
+    leaseId: "sofia",
+    tenantName: "Sofia Paula Valadas Ferreira",
+    monthlyRent: 653,
+  };
+  const ruben: LeaseCandidate = {
+    leaseId: "ruben",
+    tenantName: "Ruben Alexandre Dores",
+    monthlyRent: 466,
+  };
+  const joana: LeaseCandidate = {
+    leaseId: "joana",
+    tenantName: "Joana Filipa da Costa",
+    monthlyRent: 466,
+  };
+  const bcp = (amount: number, name: string): TransactionInput => ({
+    id: "bcp",
+    amount,
+    bookingDate: new Date("2026-12-07"),
+    counterpartyIbanHash: null,
+    counterpartyName: name,
+    reference: null,
+  });
+
+  it("the payer's name and the rent suggest that tenant, and never allocate", () => {
+    const result = classifyMatch(bcp(466, "RUBEN ALEXANDRE DO"), [sofia, ruben, joana]);
+
+    expect(result.suggested?.leaseId).toBe("ruben");
+    expect(result.suggested?.reasons).toEqual(["name_match", "amount_exact"]);
+    expect(result.ambiguous).toBe(false);
+    expect(result.status).toBe("needs_review");
+  });
+
+  it("the payer's name alone suggests that tenant, for a part of the rent", () => {
+    const result = classifyMatch(bcp(582.7, "Sofia Paula Valadas Ferrei"), [sofia, ruben, joana]);
+
+    expect(result.suggested?.leaseId).toBe("sofia");
+    expect(result.ambiguous).toBe(false);
+  });
+
+  it("two contracts that nothing points at are not 'more than one possible'", () => {
+    const result = classifyMatch(bcp(646.21, "Someone Else"), [sofia, ruben, joana]);
+
+    expect(result.suggested).toBeNull();
+    expect(result.ambiguous).toBe(false);
+  });
+
+  it("an amount two tenants pay, from a payer neither is, suggests nobody", () => {
+    const result = classifyMatch(bcp(466, "Someone Else"), [ruben, joana]);
+
+    expect(result.suggested).toBeNull();
+    expect(result.ambiguous).toBe(false);
+  });
+
+  it("one name on two contracts is too close to call, and suggests nobody by name", () => {
+    const second = { ...sofia, leaseId: "sofia-garage", monthlyRent: 80 };
+    const result = classifyMatch(bcp(300, "Sofia Paula Valadas Ferrei"), [sofia, second]);
+
+    expect(result.ambiguous).toBe(true);
+    expect(result.suggested).toBeNull();
   });
 });
