@@ -58,8 +58,17 @@ export type MatchStatus = "auto_matched" | "needs_review";
 export interface MatchResult {
   status: MatchStatus;
   best: CandidateScore | null;
+  /**
+   * The contract to show the owner as this movement's likely tenant, or null when nothing points
+   * at one: `best` when it reaches `SUGGESTION_THRESHOLD`, or when the payer's name is that tenant's
+   * and no other contract is as likely (a part payment, rent paid with another amount).
+   */
+  suggested: CandidateScore | null;
   scores: CandidateScore[];
-  /** True when two candidates are too close to call — never auto-match. */
+  /**
+   * True when two plausible candidates are too close to call — never auto-match. Two contracts that
+   * nothing points at are not "too close": they tie at nothing.
+   */
   ambiguous: boolean;
 }
 
@@ -72,7 +81,11 @@ export const MATCH_WEIGHTS = {
    * other amount: any other scores the plain `iban` weight.
    */
   learnedAccount: 0.65,
-  name: 0.25,
+  /**
+   * The payer's name is the tenant's. With the rent's exact amount it is `SUGGESTION_THRESHOLD`, so
+   * a transfer from the tenant for the rent is put in front of the owner, never allocated on a name.
+   */
+  name: 0.3,
   amount: 0.2,
   reference: 0.1,
 } as const;
@@ -94,13 +107,36 @@ export function normalizeText(value: string): string {
     .trim();
 }
 
-function tokenOverlap(a: string, b: string): number {
-  const ta = new Set(normalizeText(a).split(" ").filter(Boolean));
-  const tb = new Set(normalizeText(b).split(" ").filter(Boolean));
-  if (ta.size === 0 || tb.size === 0) return 0;
+/**
+ * Words that tell nobody apart: the particles of Portuguese names and a company's legal form.
+ * "Maria da Silva" and "Ana da Silva" share "da", and two companies share "Lda".
+ */
+const NAME_PARTICLES = new Set(["de", "da", "do", "das", "dos", "e", "lda", "sa", "unipessoal"]);
+
+function nameTokens(value: string): string[] {
+  return [...new Set(normalizeText(value).split(" "))].filter(
+    (token) => token && !NAME_PARTICLES.has(token),
+  );
+}
+
+/**
+ * Whether the payer's name is the tenant's. Order and accents do not matter. A bank statement cuts
+ * a long name short ("SOFIA PAULA VALADAS FERREI"), so the payer's last word also counts when it
+ * begins a word of the tenant's. At least half of the shorter name must be found, and two words
+ * when both names have two: one shared surname is not the same person.
+ */
+export function nameMatches(payer: string, tenant: string): boolean {
+  const paid = nameTokens(payer);
+  const named = nameTokens(tenant);
+  if (paid.length === 0 || named.length === 0) return false;
+  const lastPaid = paid[paid.length - 1];
   let hits = 0;
-  for (const token of ta) if (tb.has(token)) hits += 1;
-  return hits / Math.min(ta.size, tb.size);
+  for (const token of paid) {
+    const cut = token === lastPaid && token.length >= 3;
+    if (named.some((word) => word === token || (cut && word.startsWith(token)))) hits += 1;
+  }
+  const shorter = Math.min(paid.length, named.length);
+  return hits >= Math.min(2, shorter) && hits / shorter >= 0.5;
 }
 
 function within(value: number, target: number, tolerance: number): boolean {
@@ -124,7 +160,7 @@ export function scoreCandidate(txn: TransactionInput, candidate: LeaseCandidate)
     reasons.push("iban_match");
   }
 
-  if (txn.counterpartyName && tokenOverlap(txn.counterpartyName, candidate.tenantName) >= 0.5) {
+  if (txn.counterpartyName && nameMatches(txn.counterpartyName, candidate.tenantName)) {
     confidence += MATCH_WEIGHTS.name;
     reasons.push("name_match");
   }
@@ -159,6 +195,11 @@ export function scoreCandidate(txn: TransactionInput, candidate: LeaseCandidate)
   return { leaseId: candidate.leaseId, confidence: round3(Math.min(1, confidence)), reasons };
 }
 
+/** A candidate something points at: enough evidence to suggest, or the payer's name. */
+function isPlausible(score: CandidateScore): boolean {
+  return score.confidence >= SUGGESTION_THRESHOLD || score.reasons.includes("name_match");
+}
+
 export function classifyMatch(txn: TransactionInput, candidates: LeaseCandidate[]): MatchResult {
   const scores = candidates
     .map((c) => scoreCandidate(txn, c))
@@ -166,12 +207,21 @@ export function classifyMatch(txn: TransactionInput, candidates: LeaseCandidate[
 
   const best = scores[0] ?? null;
   const runnerUp = scores[1];
-  const ambiguous = !!best && !!runnerUp && best.confidence - runnerUp.confidence < AMBIGUITY_GAP;
+  const ambiguous =
+    !!best &&
+    !!runnerUp &&
+    isPlausible(runnerUp) &&
+    best.confidence - runnerUp.confidence < AMBIGUITY_GAP;
 
   const status: MatchStatus =
     best && best.confidence >= AUTO_MATCH_THRESHOLD && !ambiguous ? "auto_matched" : "needs_review";
 
-  return { status, best, scores, ambiguous };
+  const suggested =
+    best && (best.confidence >= SUGGESTION_THRESHOLD || (isPlausible(best) && !ambiguous))
+      ? best
+      : null;
+
+  return { status, best, suggested, scores, ambiguous };
 }
 
 /**
