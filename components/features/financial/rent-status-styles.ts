@@ -4,6 +4,7 @@ import {
   CircleDashed,
   Clock,
   FileCheck2,
+  FileClock,
   Minus,
   type LucideIcon,
 } from "lucide-react";
@@ -44,13 +45,33 @@ export const RECIBO_STYLE =
   "bg-[var(--semantic-success-strong)] text-[var(--semantic-success-readable)] font-medium";
 export const RECIBO_ICON: LucideIcon = FileCheck2;
 
+/**
+ * A paid month with no recibo yet: the money arrived (a bank movement or a payment recorded by
+ * hand) but the month it pays is only settled by the recibo the owner issues on the Portal. The
+ * paid green, light, with a dashed edge and a waiting-document mark, so it never reads as done.
+ */
+export const NO_RECIBO_STYLE =
+  "bg-[var(--semantic-success-soft)] text-[var(--semantic-success-readable)] border border-dashed border-[var(--semantic-success-readable)]";
+export const NO_RECIBO_ICON: LucideIcon = FileClock;
+
 const PAID = new Set(["paid", "paid_late"]);
 
-/** The style and icon of a month, with the recibo's deeper tone when it is paid and on file. */
+/**
+ * The style and icon of a month. A paid month takes one of two looks: the recibo's deeper green
+ * when every payment has its recibo on file, the waiting look when one is still missing.
+ */
 export function cellLook(
   status: string,
   receiptOnFile: boolean,
 ): { style: string; icon: LucideIcon | undefined } {
-  if (receiptOnFile && PAID.has(status)) return { style: RECIBO_STYLE, icon: RECIBO_ICON };
+  if (PAID.has(status)) {
+    return receiptOnFile
+      ? { style: RECIBO_STYLE, icon: RECIBO_ICON }
+      : { style: NO_RECIBO_STYLE, icon: NO_RECIBO_ICON };
+  }
   return { style: CELL_STYLES[status] ?? "", icon: CELL_ICONS[status] };
 }
+
+/** Whether a month is paid with its recibo still missing. */
+export const awaitsRecibo = (status: string, receiptOnFile: boolean) =>
+  PAID.has(status) && !receiptOnFile;

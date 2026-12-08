@@ -26,7 +26,7 @@ import { ReceiptUploadSheet } from "@/components/features/financas-import/receip
 import { MonthMovementPicker } from "./month-movement-picker";
 import { reciboViewUrl } from "./recibo-link";
 import { RecordPaymentDialog } from "./record-payment-dialog";
-import { RECIBO_ICON, cellLook } from "./rent-status-styles";
+import { RECIBO_ICON, awaitsRecibo, cellLook } from "./rent-status-styles";
 
 /** `?month=<leaseId>:<yyyy-mm>`: the month sheet's address, so a link or the audit can open it. */
 export interface MonthRef {
@@ -186,7 +186,13 @@ export function RentMonthSheet({ monthRef, open, onClose, onChanged }: Props) {
                 <span className={`inline-block px-2 py-1 text-sm font-medium ${look?.style ?? ""}`}>
                   {statusKey ? tPeriod(statusKey) : period.status}
                   {receiptOnFile ? ` · ${t("reciboOnFile")}` : ""}
+                  {awaitsRecibo(period.status, receiptOnFile) ? ` · ${t("reciboPending")}` : ""}
                 </span>
+                {awaitsRecibo(period.status, receiptOnFile) ? (
+                  <p className="text-sm text-[var(--color-muted-foreground)]">
+                    {t("reciboPendingHint")}
+                  </p>
+                ) : null}
 
                 <dl className="grid grid-cols-3 gap-3 text-sm">
                   <div>

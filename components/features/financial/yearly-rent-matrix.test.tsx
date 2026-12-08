@@ -168,7 +168,15 @@ describe("YearlyRentMatrix", () => {
       "date",
     );
     const legend = within(screen.getByRole("list"));
-    for (const label of ["Pago", "Parcialmente pago", "Em atraso", "A pagar", "Por vencer"]) {
+    for (const label of [
+      // Paid has two steps: the money arrived, then the recibo settles the month.
+      "Pago, falta recibo",
+      "Pago, com recibo",
+      "Parcialmente pago",
+      "Em atraso",
+      "A pagar",
+      "Por vencer",
+    ]) {
       expect(legend.getByText(label)).toBeInTheDocument();
     }
     expect(screen.queryByText(/^(PAID|OVDU|PART|Jan|Sep)$/)).not.toBeInTheDocument();
@@ -181,8 +189,9 @@ describe("YearlyRentMatrix", () => {
       name: `agosto de 2026: Parcialmente pago, pagos ${formatEuro(500)} de ${formatEuro(800)}`,
     });
     expect(august).toHaveTextContent("300 €");
+    // Paid with no recibo yet: it says the recibo is still missing.
     const july = screen.getByRole("button", {
-      name: `julho de 2026: Pago, pagos ${formatEuro(800)} de ${formatEuro(800)}`,
+      name: `julho de 2026: Pago, falta recibo, pagos ${formatEuro(800)} de ${formatEuro(800)}`,
     });
     expect(july).not.toHaveTextContent("€");
     expect(screen.getByRole("button", { name: /^setembro de 2026: Em atraso/ })).toHaveTextContent(
@@ -282,6 +291,36 @@ describe("YearlyRentMatrix", () => {
     const sheet = await screen.findByRole("dialog", { name: /agosto de 2026/ });
     expect(await within(sheet).findByText("Em falta")).toBeInTheDocument();
     expect(within(sheet).queryByRole("button", { name: "Registar pagamento" })).toBeNull();
+  });
+
+  it("says a month paid with no recibo yet still waits for one, and stops once it is on file", async () => {
+    const paid = (receipt: Record<string, unknown>) => ({
+      status: 200,
+      body: {
+        data: {
+          ...MONTH,
+          period: { ...MONTH.period, status: "paid", allocatedAmount: 800, outstanding: 0 },
+          payments: [
+            { ...MONTH.payments[0], receipt: { ...MONTH.payments[0].receipt, ...receipt } },
+          ],
+        },
+      },
+    });
+    const hint = /Emita o recibo no Portal das Finanças/;
+
+    monthResponse = paid({ financasNumber: null });
+    nav.search = "month=lease-1:2026-08";
+    const { unmount } = renderWithProviders(<YearlyRentMatrix />, { initialLocale: "pt" });
+    let sheet = await screen.findByRole("dialog", { name: /agosto de 2026/ });
+    expect(await within(sheet).findByText("Pago · falta recibo")).toBeInTheDocument();
+    expect(within(sheet).getByText(hint)).toBeInTheDocument();
+    unmount();
+
+    monthResponse = paid({ financasNumber: "123" });
+    renderWithProviders(<YearlyRentMatrix />, { initialLocale: "pt" });
+    sheet = await screen.findByRole("dialog", { name: /agosto de 2026/ });
+    expect(await within(sheet).findByText("Pago · recibo carregado")).toBeInTheDocument();
+    expect(within(sheet).queryByText(hint)).toBeNull();
   });
 
   describe("where each payment came from", () => {

@@ -23,6 +23,8 @@ import {
   LEGEND_STATUSES,
   RECIBO_ICON,
   RECIBO_STYLE,
+  NO_RECIBO_ICON,
+  NO_RECIBO_STYLE,
   cellLook,
 } from "./rent-status-styles";
 
@@ -142,7 +144,9 @@ export function YearlyRentMatrix({ ledgerVersion = 0 }: Props): React.ReactEleme
           status:
             Icon === RECIBO_ICON
               ? `${statusLabel(cell.status)}, ${t("reciboOnFile")}`
-              : statusLabel(cell.status),
+              : Icon === NO_RECIBO_ICON
+                ? `${statusLabel(cell.status)}, ${t("reciboPending")}`
+                : statusLabel(cell.status),
           paid: formatEuro(cell.allocatedAmount),
           due: formatEuro(cell.dueAmount),
         })}
@@ -190,19 +194,35 @@ export function YearlyRentMatrix({ ledgerVersion = 0 }: Props): React.ReactEleme
             const Icon = CELL_ICONS[status];
             return (
               <React.Fragment key={status}>
-                <li className="flex items-center gap-1">
-                  <span
-                    className={cn(
-                      "inline-flex h-4 w-4 items-center justify-center",
-                      CELL_STYLES[status],
-                    )}
-                    aria-hidden
-                  >
-                    {Icon ? <Icon className="h-3 w-3" /> : "·"}
-                  </span>
-                  {statusLabel(status)}
-                </li>
-                {/* The paid green's deeper tone: the recibo is on file too. */}
+                {/* Paid takes two looks: the bank (or a hand record) paid it, then the recibo
+                    settles the month. */}
+                {status === "paid" ? (
+                  <li className="flex items-center gap-1">
+                    <span
+                      className={cn(
+                        "inline-flex h-4 w-4 items-center justify-center",
+                        NO_RECIBO_STYLE,
+                      )}
+                      aria-hidden
+                    >
+                      <NO_RECIBO_ICON className="h-3 w-3" />
+                    </span>
+                    {t("legendNoRecibo")}
+                  </li>
+                ) : (
+                  <li className="flex items-center gap-1">
+                    <span
+                      className={cn(
+                        "inline-flex h-4 w-4 items-center justify-center",
+                        CELL_STYLES[status],
+                      )}
+                      aria-hidden
+                    >
+                      {Icon ? <Icon className="h-3 w-3" /> : "·"}
+                    </span>
+                    {statusLabel(status)}
+                  </li>
+                )}
                 {status === "paid" ? (
                   <li className="flex items-center gap-1">
                     <span
