@@ -695,4 +695,97 @@ describe("recibos de renda uploaded — real Prisma client + real SQLite file", 
       }),
     ).toBe(1);
   });
+
+  describe("guards against a recibo on the wrong payment", () => {
+    const register = (
+      w: Awaited<ReturnType<typeof world>>,
+      month: number,
+      parsed: ParsedRentReceipt,
+      extra: { acceptAmountDifference?: boolean } = {},
+    ) =>
+      lib.registerReceipt(w.user.id, {
+        leaseId: w.lease.id,
+        month: { year: 2026, month },
+        parsed,
+        pdf: PDF,
+        fileName: "recibo.pdf",
+        ...extra,
+      });
+
+    it("refuses a month other than the one the recibo states", async () => {
+      const w = await world("guard-month");
+      await expect(register(w, 4, recibo("2026-03"))).rejects.toMatchObject({
+        reason: "recibo_other_month",
+      });
+      expect(await prisma.receipt.count({ where: { leaseId: w.lease.id } })).toBe(0);
+    });
+
+    it("refuses a contract none of whose tenants the recibo names", async () => {
+      const w = await world("guard-tenant");
+      await expect(
+        register(w, 3, recibo("2026-03", { taxIds: ["123456789", "999999990"] })),
+      ).rejects.toMatchObject({ reason: "recibo_other_tenant" });
+      expect(await prisma.receipt.count({ where: { leaseId: w.lease.id } })).toBe(0);
+    });
+
+    it("attaches to a payment of another amount only on the owner's tick", async () => {
+      const w = await world("guard-amount");
+      await payBefore(w, 3);
+      const fromBank = await bankPayment(w, "2026-03-03", RENT - 100);
+
+      const proposal = await lib.proposeReceipt(w.user.id, recibo("2026-03"));
+      expect(proposal).toMatchObject({ outcome: "attach", paidAmount: RENT - 100, paidOn: null });
+
+      await expect(register(w, 3, recibo("2026-03"))).rejects.toMatchObject({
+        reason: "recibo_amount_differs",
+      });
+      expect(
+        (await prisma.receipt.findUniqueOrThrow({ where: { id: fromBank.id } })).financasNumber,
+      ).toBeNull();
+
+      expect(
+        await register(w, 3, recibo("2026-03"), { acceptAmountDifference: true }),
+      ).toMatchObject({ outcome: "attach", receiptIds: [fromBank.id] });
+    });
+
+    it("takes what was received after withholding as the recibo's amount", async () => {
+      const w = await world("guard-withheld");
+      await payBefore(w, 3);
+      await bankPayment(w, "2026-03-03", 562.5);
+
+      const proposal = await lib.proposeReceipt(
+        w.user.id,
+        recibo("2026-03", { withheld: 187.5, received: 562.5 }),
+      );
+      expect(proposal).toMatchObject({ outcome: "attach", paidAmount: null });
+    });
+
+    it("asks too when the payment on the month is far from the day the recibo says it was received", async () => {
+      const w = await world("guard-day");
+      await payBefore(w, 3);
+      await bankPayment(w, "2026-03-25");
+
+      const proposal = await lib.proposeReceipt(w.user.id, recibo("2026-03"));
+      expect(proposal).toMatchObject({
+        outcome: "attach",
+        paidAmount: null,
+        paidOn: ["2026-03-25"],
+      });
+      await expect(register(w, 3, recibo("2026-03"))).rejects.toMatchObject({
+        reason: "recibo_amount_differs",
+      });
+    });
+
+    it("moves the bank payment made on the day the recibo names, not just the nearest to the month", async () => {
+      const w = await world("guard-move-day");
+      await payBefore(w, 10);
+      // Two transfers of the rent: one fills October, one November.
+      const early = await bankPayment(w, "2026-11-02");
+      await bankPayment(w, "2026-12-03");
+
+      // December's recibo says its rent was received early, on 2 November.
+      const result = await register(w, 12, recibo("2026-12", { receivedOn: "2026-11-02" }));
+      expect(result).toMatchObject({ outcome: "move", receiptIds: [early.id] });
+    });
+  });
 });
