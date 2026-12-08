@@ -411,6 +411,25 @@ describe("YearlyRentMatrix", () => {
       );
     });
 
+    it("shows an uploaded recibo's PDF in a new tab", async () => {
+      withPayment({ source: "financas", financasNumber: "123", reciboDocumentId: "doc-9" });
+      render();
+
+      const sheet = await screen.findByRole("dialog", { name: /agosto de 2026/ });
+      const link = await within(sheet).findByRole("link", { name: "Ver recibo" });
+      expect(link).toHaveAttribute("href", "/api/documents/doc-9/download?inline=1");
+      expect(link).toHaveAttribute("target", "_blank");
+    });
+
+    it("offers no Ver recibo for a recibo whose PDF is not on file", async () => {
+      withPayment({ source: "financas", financasNumber: "123", reciboDocumentId: null });
+      render();
+
+      const sheet = await screen.findByRole("dialog", { name: /agosto de 2026/ });
+      await within(sheet).findByRole("button", { name: "Remover recibo" });
+      expect(within(sheet).queryByRole("link", { name: "Ver recibo" })).toBeNull();
+    });
+
     it("removes a payment recorded by hand as a receipt", async () => {
       withPayment({ source: "manual" });
       const user = render();

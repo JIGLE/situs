@@ -20,8 +20,11 @@ import { documentService } from "@/lib/services/document-service";
 import { ConflictError, ResourceNotFoundError } from "@/lib/utils/error-handling";
 import { evaluateTransition, type ReceiptLifecycleState } from "./lifecycle";
 
-/** Exported for the recibo upload, which files the uploaded PDF as the archive. */
-export const ARCHIVE_MARKER_PREFIX = "situs-receipt-archive:";
+import { ARCHIVE_MARKER_PREFIX, findExistingArchive } from "./archive";
+
+// The marker and its lookups live in `./archive`, which loads no PDF writer, so a read model (the
+// month sheet's) can find a receipt's PDF without it.
+export { ARCHIVE_MARKER_PREFIX, findExistingArchive, findExistingArchives } from "./archive";
 
 const AUDIT_ACTION_FOR_STATE: Partial<Record<ReceiptLifecycleState, AuditAction>> = {
   emitted: "EMIT_RECEIPT",
@@ -99,29 +102,6 @@ async function archiveReceipt(receipt: {
   });
 
   return document.id;
-}
-
-/**
- * Resolve a receipt's archived PDF, if one was ever written.
- *
- * The link is a convention, not a foreign key: `archiveReceiptPdf` writes
- * `${ARCHIVE_MARKER_PREFIX}${receipt.id}` into `Document.description`, and this reads it back.
- * Exported so the API layer resolves it through the same constant rather than rebuilding the
- * marker at a second call site — the marker is the only thing tying a receipt to its proof of
- * emission, and two spellings of it would be two chances to lose that.
- */
-export async function findExistingArchive(
-  userId: string,
-  receiptId: string,
-): Promise<string | null> {
-  const prisma = getPrismaClient();
-  const existing = await prisma.document.findFirst({
-    where: { userId, type: "receipt", description: `${ARCHIVE_MARKER_PREFIX}${receiptId}` },
-    // Newest first: a recibo uploaded from Finanças after a generated copy is the one that counts.
-    orderBy: { createdAt: "desc" },
-    select: { id: true },
-  });
-  return existing?.id ?? null;
 }
 
 /**

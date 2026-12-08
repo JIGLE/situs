@@ -294,10 +294,13 @@ e2e/                    # Playwright E2E tests
   `submitted` or `accepted` receipt cannot be deleted.
 - **Receipt archive**, the one surviving use of `Document`: the archive's `description` carries
   `situs-receipt-archive:<receiptId>` — a convention, not a foreign key, and the only link between
-  a receipt and the proof of its filing. Resolve it through `findExistingArchive`
-  (`lib/services/receipts/service.ts`), never by rebuilding the marker.
-  `GET /api/receipts/[id]/archive` exposes it; the Receipts dropdown serves that PDF before the
-  client-side jsPDF copy.
+  a receipt and the proof of its filing. Resolve it through `findExistingArchive` or, for many,
+  `findExistingArchives` (`lib/services/receipts/archive.ts`, which loads no PDF writer), never by
+  rebuilding the marker. `GET /api/receipts/[id]/archive` exposes it; the Receipts dropdown serves
+  that PDF before the client-side jsPDF copy. **Ver recibo** shows an uploaded recibo in a new tab:
+  the month sheet gets its `reciboDocumentId` from `getRentMonth`, the tenant's Payments tab asks
+  the archive route (`ReciboLink`), and `/api/documents/[id]/download?inline=1` serves a PDF, and
+  only a PDF, inline.
 - **Tax connectors**: one `TaxAuthorityConnector` row per `[userId, connectorKey]`. Sandbox and
   review transmit nothing. `test` reaches AT's test service through `lib/tax/at/`
   (mutual TLS with the certificate AT signed, a WS-Security header, SOAP). There it checks

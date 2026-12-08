@@ -1610,6 +1610,8 @@
       "uploadRecibo": "Cargar recibo",
       "fromRecibo": "Del recibo de renta",
       "reciboNumber": "Recibo de renta n.º {number}",
+      "reciboMissing": "El PDF de este recibo no está guardado. Vuelve a subirlo desde la matriz de alquileres.",
+      "viewRecibo": "Ver recibo",
       "removeRecibo": "Quitar recibo",
       "removePayment": "Quitar pago",
       "removeReciboTitle": "¿Quitar el recibo n.º {number}?",

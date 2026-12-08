@@ -107,6 +107,8 @@ export interface Receipt {
   referenceMonth?: string | null;
   /** "automation" for a receipt a matched bank movement created, "manual" otherwise. */
   source?: string;
+  /** The recibo's number on the Portal das Finanças; null when no recibo was uploaded for it. */
+  financasNumber?: string | null;
   description?: string;
   createdAt: string;
   updatedAt: string;

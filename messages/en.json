@@ -1610,6 +1610,8 @@
       "uploadRecibo": "Upload recibo",
       "fromRecibo": "From the recibo de renda",
       "reciboNumber": "Recibo de renda no. {number}",
+      "reciboMissing": "The recibo's PDF is not on file. Upload it again from the rent matrix.",
+      "viewRecibo": "View recibo",
       "removeRecibo": "Remove recibo",
       "removePayment": "Remove payment",
       "removeReciboTitle": "Remove recibo no. {number}?",

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { FileUp, Landmark, Plus, Trash2 } from "lucide-react";
+import { Eye, FileUp, Landmark, Plus, Trash2 } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/shared/confirmation-dialog";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import { receiptLifecycleKey } from "@/lib/utils/receipt-labels";
 import { rentPeriodStatusKey } from "@/lib/utils/rent-period-labels";
 import { ReceiptUploadSheet } from "@/components/features/financas-import/receipt-upload-sheet";
 import { MonthMovementPicker } from "./month-movement-picker";
+import { reciboViewUrl } from "./recibo-link";
 import { RecordPaymentDialog } from "./record-payment-dialog";
 import { RECIBO_ICON, cellLook } from "./rent-status-styles";
 
@@ -277,18 +278,34 @@ export function RentMonthSheet({ monthRef, open, onClose, onChanged }: Props) {
                                 {origin}
                               </p>
                             ))}
-                            {removable ? (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="-ml-2 mt-1 text-[var(--semantic-danger-readable)]"
-                                onClick={() => askRemove(payment)}
-                              >
-                                <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                                {payment.receipt?.financasNumber != null
-                                  ? t("removeRecibo")
-                                  : t("removePayment")}
-                              </Button>
+                            {payment.receipt?.reciboDocumentId || removable ? (
+                              <div className="-ml-2 mt-1 flex flex-wrap gap-1">
+                                {payment.receipt?.reciboDocumentId ? (
+                                  <Button variant="ghost" size="sm" asChild>
+                                    <a
+                                      href={reciboViewUrl(payment.receipt.reciboDocumentId)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      <Eye className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                                      {t("viewRecibo")}
+                                    </a>
+                                  </Button>
+                                ) : null}
+                                {removable ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-[var(--semantic-danger-readable)]"
+                                    onClick={() => askRemove(payment)}
+                                  >
+                                    <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                                    {payment.receipt?.financasNumber != null
+                                      ? t("removeRecibo")
+                                      : t("removePayment")}
+                                  </Button>
+                                ) : null}
+                              </div>
                             ) : null}
                           </li>
                         );
