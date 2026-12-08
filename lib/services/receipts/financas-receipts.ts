@@ -64,7 +64,7 @@ import {
   type ReceiptMonth,
 } from "@/lib/services/financas-import/receipt-match";
 import { readablePII } from "@/lib/utils/pii-encryption";
-import { MONEY_EPSILON } from "@/lib/utils/money";
+import { MONEY_EPSILON, round2 } from "@/lib/utils/money";
 import { ConflictError, ResourceNotFoundError } from "@/lib/utils/error-handling";
 
 /**
@@ -98,6 +98,10 @@ export interface ReceiptProposal {
   outcome: ReceiptUploadOutcome | null;
   /** The month's rent, when it differs from the recibo's. */
   dueAmount: number | null;
+  /** `attach`: what the payments on the month add up to, when it is not the recibo's amount. */
+  paidAmount: number | null;
+  /** `attach`: the days those payments were made, when none is near the recibo's "received on". */
+  paidOn: string[] | null;
   /** `extend`: how the contract's term moves to take the month. */
   term: TermChange | null;
   /** `no_month`: the contract is not active, so it owes no rent at all. */
@@ -109,6 +113,30 @@ export interface ReceiptProposal {
 
 interface LeaseRow extends ReceiptMatchLease {
   option: ReceiptLeaseOption;
+}
+
+/** The amounts a payment of this recibo may carry: the rent, and what was received after withholding. */
+export function reciboAmounts(
+  parsed: Pick<ParsedRentReceipt, "rent" | "received">,
+): number[] | null {
+  const amounts = [parsed.rent, parsed.received].filter(
+    (value): value is number => value !== null && value > MONEY_EPSILON,
+  );
+  return amounts.length > 0 ? amounts : null;
+}
+
+const digitsOf = (value: string) => value.replace(/\D/g, "");
+
+/**
+ * Whether a contract can be the recibo's: some tenant on it has a NIF the recibo prints. Unknown
+ * (true) when the recibo prints none or the contract's tenants have no NIF on file, since then
+ * there is nothing to compare.
+ */
+function tenantFits(lease: Pick<ReceiptMatchLease, "tenantTaxIds">, parsed: ParsedRentReceipt) {
+  const printed = new Set(parsed.taxIds.map(digitsOf).filter(Boolean));
+  const known = lease.tenantTaxIds.map(digitsOf).filter(Boolean);
+  if (printed.size === 0 || known.length === 0) return true;
+  return known.some((taxId) => printed.has(taxId));
 }
 
 const monthKey = ({ year, month }: ReceiptMonth) => `${year}-${String(month).padStart(2, "0")}`;
@@ -188,7 +216,23 @@ interface MonthState {
   sameReceiptId?: string;
   /** `move`: the bank payment that moves to this month. */
   movable?: MovablePayment;
+  /**
+   * `attach`: what the payments already on the month add up to, when that is not the recibo's
+   * amount. The recibo may then belong to another payment, so it attaches only on the owner's tick.
+   */
+  paidAmount?: number;
+  /**
+   * `attach`: the days those payments were made, when none is near the day the recibo says it was
+   * received. The same tick covers it.
+   */
+  paidOn?: string[];
 }
+
+/** How far apart a recibo's "received on" and its payment's date may be and still agree. */
+const PAID_ON_DAYS = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const daysApart = (a: Date, day: string) =>
+  Math.abs(a.getTime() - new Date(`${day}T00:00:00.000Z`).getTime()) / DAY_MS;
 
 interface MovablePayment {
   id: string;
@@ -213,6 +257,7 @@ async function movablePayment(
   month: ReceiptMonth,
   periodId: string,
   amount: number | null,
+  paidOn: string | null = null,
 ): Promise<MovablePayment | null> {
   if (!amount || amount <= MONEY_EPSILON) return null;
   const prisma = getPrismaClient();
@@ -247,6 +292,9 @@ async function movablePayment(
       })
     ).map((t) => t.receiptId),
   );
+  const fitsPaidOn =
+    paidOn !== null &&
+    candidates.some((c) => banked.has(c.id) && daysApart(c.date, paidOn) <= PAID_ON_DAYS);
   const fits = candidates
     .filter(
       (c) =>
@@ -254,8 +302,12 @@ async function movablePayment(
         c.allocations.length > 0 &&
         c.allocations.every((a) => a.rentPeriodId !== periodId),
     )
+    // The day the recibo says it was received names the payment, when it is near one; otherwise
+    // the nearest to the month.
+    .filter((c) => !paidOn || !fitsPaidOn || daysApart(c.date, paidOn) <= PAID_ON_DAYS)
     .sort(
       (a, b) =>
+        (paidOn ? daysApart(a.date, paidOn) - daysApart(b.date, paidOn) : 0) ||
         Math.abs(monthIndex(a.date.getUTCFullYear(), a.date.getUTCMonth() + 1) - target) -
           Math.abs(monthIndex(b.date.getUTCFullYear(), b.date.getUTCMonth() + 1) - target) ||
         a.date.getTime() - b.date.getTime(),
@@ -332,6 +384,10 @@ async function monthState(
   month: ReceiptMonth,
   number: string | null,
   amount: number | null = null,
+  /** The amounts a payment of this recibo may have: the rent, and what was received after any withholding. */
+  amounts: number[] | null = null,
+  /** The day the recibo says the rent was received ("YYYY-MM-DD"). */
+  paidOn: string | null = null,
 ): Promise<MonthState> {
   const prisma = getPrismaClient();
   const leaseId = lease.id;
@@ -363,7 +419,10 @@ async function monthState(
   }
   const allocations = await prisma.paymentAllocation.findMany({
     where: { userId, rentPeriodId: period.id, reversedAt: null },
-    select: { receipt: { select: { id: true, lifecycle: true, financasNumber: true } } },
+    select: {
+      amount: true,
+      receipt: { select: { id: true, lifecycle: true, financasNumber: true, date: true } },
+    },
   });
   const paying = allocations.flatMap((a) =>
     a.receipt && a.receipt.lifecycle !== "voided" ? [a.receipt] : [],
@@ -376,16 +435,33 @@ async function monthState(
   if (paying.length === 0) {
     const settled = period.allocatedAmount >= period.dueAmount - MONEY_EPSILON;
     if (settled && !base.waived) return { ...base, outcome: "paid", unnumbered: [] };
-    const movable = await movablePayment(userId, leaseId, month, period.id, amount);
+    const movable = await movablePayment(userId, leaseId, month, period.id, amount, paidOn);
     if (movable) return { ...base, outcome: "move", unnumbered: [], movable };
     return { ...base, outcome: "create", unnumbered: [] };
   }
-  const unnumbered = [
+  const unpaired = [
     ...new Map(paying.filter((r) => !r.financasNumber).map((r) => [r.id, r])).values(),
-  ].map(({ id, lifecycle }) => ({ id, lifecycle }));
+  ];
+  const unnumbered = unpaired.map(({ id, lifecycle }) => ({ id, lifecycle }));
+  const dateAgrees = !paidOn || unpaired.some((r) => daysApart(r.date, paidOn) <= PAID_ON_DAYS);
   // Paid, and every payment already has its recibo: this one is another copy of it.
   if (unnumbered.length === 0) return { ...base, outcome: "duplicate", unnumbered };
-  return { ...base, outcome: "attach", unnumbered };
+  const paid = round2(
+    allocations.reduce(
+      (sum, a) =>
+        a.receipt && unnumbered.some((u) => u.id === a.receipt!.id) ? sum + a.amount : sum,
+      0,
+    ),
+  );
+  return {
+    ...base,
+    outcome: "attach",
+    unnumbered,
+    ...(amounts && !amounts.some((value) => Math.abs(value - paid) <= MONEY_EPSILON)
+      ? { paidAmount: paid }
+      : {}),
+    ...(dateAgrees ? {} : { paidOn: unpaired.map((r) => isoDay(r.date)).sort() }),
+  };
 }
 
 /** Which contract and month an uploaded recibo pays, and what uploading it would do. */
@@ -411,6 +487,8 @@ export async function proposeReceipt(
           month,
           parsed.number,
           parsed.rent ?? parsed.received,
+          reciboAmounts(parsed),
+          parsed.receivedOn,
         )
       : null;
   if (state?.outcome === "duplicate" && state.sameReceiptId) {
@@ -427,6 +505,8 @@ export async function proposeReceipt(
       due !== null && parsed.rent !== null && Math.abs(due - parsed.rent) > MONEY_EPSILON
         ? due
         : null,
+    paidAmount: state?.paidAmount ?? null,
+    paidOn: state?.paidOn ?? null,
     term: state?.term ?? null,
     inactive: state?.inactive ?? false,
     leaseStart: lease ? lease.startDate.slice(0, 10) : null,
@@ -446,6 +526,11 @@ export interface RegisterReceiptInput {
    * outside the contract's term is refused, as before.
    */
   allowTermChange?: boolean;
+  /**
+   * The owner ticked that the payment already on the month is this recibo's, though the amounts
+   * differ. Without it such a recibo is refused, since it may belong to another payment.
+   */
+  acceptAmountDifference?: boolean;
 }
 
 export interface RegisterReceiptResult {
@@ -476,8 +561,29 @@ export async function registerReceipt(
   if (!lease) throw new ResourceNotFoundError("Lease");
 
   const { parsed, month } = input;
+  // A recibo names its own month and its tenant: one put on another contract's or another month's
+  // payment is a mistake that would read as settled, so both are refused rather than warned.
+  const stated = receiptMonth(parsed);
+  if (stated && (stated.year !== month.year || stated.month !== month.month)) {
+    throw new ConflictError("The recibo pays another month", "recibo_other_month");
+  }
+  const named = (await matchableLeases(userId)).find((row) => row.id === lease.id);
+  if (named && !tenantFits(named, parsed)) {
+    throw new ConflictError(
+      "No tenant on this contract has a NIF the recibo names",
+      "recibo_other_tenant",
+    );
+  }
   const reciboAmount = parsed.rent ?? parsed.received;
-  let state = await monthState(userId, lease, month, parsed.number, reciboAmount);
+  let state = await monthState(
+    userId,
+    lease,
+    month,
+    parsed.number,
+    reciboAmount,
+    reciboAmounts(parsed),
+    parsed.receivedOn,
+  );
   if (state.outcome === "no_month") {
     throw new ConflictError("The contract has no rent for that month", "receipt_month_untracked");
   }
@@ -514,6 +620,12 @@ export async function registerReceipt(
   }
 
   if (state.outcome === "attach") {
+    if ((state.paidAmount !== undefined || state.paidOn) && !input.acceptAmountDifference) {
+      throw new ConflictError(
+        "The payment on the month is not the recibo's amount",
+        "recibo_amount_differs",
+      );
+    }
     const [first] = state.unnumbered;
     // The recibo is stored before the receipt is marked emitted, so the lifecycle finds it as the
     // archive and does not write a generated PDF of its own.
