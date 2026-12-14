@@ -75,9 +75,10 @@ describe("payer read from the transfer text — real Prisma client + real SQLite
       [{ bookingDate: when, amount, reference }],
       "manual_entry",
     );
-    const movement = await prisma.bankTransaction.findFirstOrThrow({
-      where: { userId, reference, bookingDate: new Date(`${when}T00:00:00.000Z`) },
-    });
+    // The text is encrypted at rest: a movement is found by reading it, not by a query on it.
+    const movement = (await prisma.bankTransaction.findMany({ where: { userId: userId } })).find(
+      (t) => t.reference === reference && t.bookingDate.toISOString().startsWith(when),
+    )!;
     return { summary, movement };
   }
 
@@ -314,9 +315,10 @@ describe("payer read from the transfer text — real Prisma client + real SQLite
         ],
         "manual_entry",
       );
-      const movement = await prisma.bankTransaction.findFirstOrThrow({
-        where: { userId: w.user.id, reference },
-      });
+      // The text is encrypted at rest: a movement is found by reading it, not by a query on it.
+      const movement = (
+        await prisma.bankTransaction.findMany({ where: { userId: w.user.id } })
+      ).find((t) => t.reference === reference)!;
       await confirm(w.user.id, movement.id, w.ruben.id);
 
       expect(await names.payerNamesFor(w.user.id, w.ruben.tenantId)).toEqual([]);

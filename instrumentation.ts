@@ -9,8 +9,9 @@
  *
  * The guards inside it still skip builds (`NEXT_BUILD=true`) and CI, exactly as before.
  *
- * It then converts any IBAN hash stored before hashes were keyed; a failure is logged and does not
- * stop the server (Admin › Status reports what is left).
+ * It then converts any IBAN hash stored before hashes were keyed, and encrypts payer names and bank
+ * text stored in clear; a failure is logged and does not stop the server (Admin › Status reports
+ * what is left of the first).
  */
 export async function register(): Promise<void> {
   // Node.js only: env.ts reads mounted secret files through `fs`, which the edge runtime lacks.
@@ -24,6 +25,10 @@ export async function register(): Promise<void> {
       const { runIbanHashMigrationAtStart } =
         await import("./lib/services/bank/iban-hash-migration");
       await runIbanHashMigrationAtStart();
+      // Payer names and bank text stored in clear before they were encrypted, encrypted now.
+      const { runPayerTextEncryptionAtStart } =
+        await import("./lib/services/bank/payer-text-encryption");
+      await runPayerTextEncryptionAtStart();
     }
   }
 }

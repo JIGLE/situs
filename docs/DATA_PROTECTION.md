@@ -62,11 +62,19 @@ Fields marked **encrypted** are AES-256-GCM at rest (`lib/utils/pii-encryption.t
 where the client is built (`lib/services/database/database.ts`), so the encryption is
 transparent rather than per-call-site:
 
-| Model        | Encrypted fields                   |
-| ------------ | ---------------------------------- |
-| `Owner`      | `taxIdentificationNumber`, `phone` |
-| `Tenant`     | `phone`, `taxId`, `idDocument`     |
-| `LeaseParty` | `taxId`, `idDocument`              |
+| Model             | Encrypted fields                           |
+| ----------------- | ------------------------------------------ |
+| `Owner`           | `taxIdentificationNumber`, `phone`         |
+| `Tenant`          | `phone`, `taxId`, `idDocument`             |
+| `LeaseParty`      | `taxId`, `idDocument`                      |
+| `PayerName`       | `name`                                     |
+| `PayerAccount`    | `holderName`                               |
+| `BankTransaction` | `counterpartyName`, `reference`, `rawData` |
+
+A movement's payer and text are read decrypted by matching and the screens, never searched in a
+query. Values an earlier version stored in clear are encrypted at every start
+(`lib/services/bank/payer-text-encryption.ts`), and the file is rebuilt so the clear values do not
+linger in its free pages.
 
 `LeaseParty` holds a lease's co-tenants and guarantors. The extension transforms only the fields
 of the model a query names: a nested `create` or `include` passes through it untouched. So a
@@ -114,22 +122,19 @@ before encryption still downloads, and `scripts/backfill-pii-encryption.js` encr
 
 Recorded here deliberately rather than left implicit:
 
-| Model                  | Field              | Why                                                                                                        |
-| ---------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `Tenant`, `Owner`      | `name`, `email`    | Needed for search, sorting and sending mail; encrypting would break every list view                        |
-| `LeaseParty`           | `name`             | Shown on the lease beside the main tenant; the NIF beside it is encrypted                                  |
-| `BankTransaction`      | `counterpartyName` | The matching engine reads it to score a movement against a lease                                           |
-| `BankTransaction`      | `reference`        | The remittance line. Read for reference-month parsing. **Free text: may contain anything the payer typed** |
-| `BankAccount`          | `ibanLast4`        | Four digits, displayed so a human can tell two accounts apart                                              |
-| `PayerAccount`         | `ibanHash`         | A keyed hash of the IBAN of an account the owner confirmed pays this tenant: all matching reads of it      |
-| `PayerAccount`         | `ibanLast4`        | Four digits, so the owner can tell two remembered accounts apart on the tenant                             |
-| `PayerAccount`         | `holderName`       | The name the bank showed on the movement that was confirmed. Removed with the tenant, or when forgotten    |
-| `AccessInvitation`     | `email`            | An invited person's email, until they create the account. Lapses in 30 days; masked in the audit trail     |
-| `BankConnection`       | `label`            | Shown instead of the bank's name. **Free text: may contain anything the owner typed**                      |
-| `Passkey`              | `name`             | What the owner called the device ("Pixel 9"), shown in Settings; see the paragraph below                   |
-| `UserSettings`         | `residenceCountry` | The owner's country of tax residence, as a two-letter code, shown under their name in the side bar         |
-| `Property`, `Building` | address fields     | Personal data where a tenant lives there; core to the product                                              |
-| `Document`             | receipt archives   | The PDF kept when a receipt is emitted: the tenant's name, the property's address and the amount, on disk  |
+| Model                  | Field              | Why                                                                                                       |
+| ---------------------- | ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `Tenant`, `Owner`      | `name`, `email`    | Needed for search, sorting and sending mail; encrypting would break every list view                       |
+| `LeaseParty`           | `name`             | Shown on the lease beside the main tenant; the NIF beside it is encrypted                                 |
+| `BankAccount`          | `ibanLast4`        | Four digits, displayed so a human can tell two accounts apart                                             |
+| `PayerAccount`         | `ibanHash`         | A keyed hash of the IBAN of an account the owner confirmed pays this tenant: all matching reads of it     |
+| `PayerAccount`         | `ibanLast4`        | Four digits, so the owner can tell two remembered accounts apart on the tenant                            |
+| `AccessInvitation`     | `email`            | An invited person's email, until they create the account. Lapses in 30 days; masked in the audit trail    |
+| `BankConnection`       | `label`            | Shown instead of the bank's name. **Free text: may contain anything the owner typed**                     |
+| `Passkey`              | `name`             | What the owner called the device ("Pixel 9"), shown in Settings; see the paragraph below                  |
+| `UserSettings`         | `residenceCountry` | The owner's country of tax residence, as a two-letter code, shown under their name in the side bar        |
+| `Property`, `Building` | address fields     | Personal data where a tenant lives there; core to the product                                             |
+| `Document`             | receipt archives   | The PDF kept when a receipt is emitted: the tenant's name, the property's address and the amount, on disk |
 
 A `Passkey` row also holds the **public** half of a passkey and its credential id. The private key never
 leaves the person's device, so nothing stored can sign in as them, and the row is not encrypted. It goes with

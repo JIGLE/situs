@@ -97,6 +97,8 @@ const PII_FIELDS = {
   tenant: ["phone", "taxId", "idDocument"],
   leaseParty: ["taxId", "idDocument"],
   payerName: ["name"],
+  bankTransaction: ["counterpartyName", "reference", "rawData"],
+  payerAccount: ["holderName"],
 };
 
 async function main() {

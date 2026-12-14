@@ -115,7 +115,11 @@ e2e/                    # Playwright E2E tests
 - **PII encryption**: AES-256-GCM via `lib/utils/pii-encryption.ts`, keyed off
   `PII_ENCRYPTION_KEY`. `PII_FIELDS` lists the fields the Prisma extension (applied in
   `lib/services/database/database.ts`) encrypts on write and decrypts on read — **not** every
-  encrypted field. `BankAccount.iban` is encrypted at the call site (`lib/services/bank/consent.ts`)
+  encrypted field. A movement's payer and text (`BankTransaction.counterpartyName`, `reference`,
+  `rawData`, where Millennium BCP names the payer) and `PayerAccount.holderName` are in it, so they
+  are read decrypted and never searched in a query (a test finds a movement by reading it); values
+  stored in clear before are encrypted at every start (`lib/services/bank/payer-text-encryption.ts`,
+  from `instrumentation.ts`). `BankAccount.iban` is encrypted at the call site (`lib/services/bank/consent.ts`)
   and never decrypted: matching uses `ibanHash`, display uses `ibanLast4`. The hash is keyed
   (`lib/utils/iban-hash.ts`: `v2:` + HMAC under a key derived from `PII_ENCRYPTION_KEY`, so the file alone
   cannot be hashed back to IBANs); compare and store it only through `hashIban`, never a raw SHA-256.
@@ -231,7 +235,8 @@ e2e/                    # Playwright E2E tests
   payment the owner recorded by hand for the same amount (below); anything lower waits
   in the Home inbox and Finance › Movements for a human to confirm, reassign or ignore. **A bank that
   names no payer names them in the text**: Millennium BCP sends neither name nor IBAN on money coming in,
-  only "TRF. P O <name>" / "TRF DE <name>", often cut short. The import reads it into
+  only "TRF. P O <name>" / "TRF DE <name>", often cut short. The other side of a movement is the owner's own
+  account and is never taken as the payer (`mapTransaction`, `enablebanking.ts`). The import reads it into
   `counterpartyName` (`lib/services/bank/payer-name.ts`; after the fingerprint, which stays the bank's
   row), the name check allows a cut last word (`nameMatches`), and a name alone is a suggestion, never an
   allocation. Two contracts nothing points at are not `ambiguous_candidates`. Every sync scores the

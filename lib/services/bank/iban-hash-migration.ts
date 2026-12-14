@@ -240,7 +240,7 @@ export async function migrateIbanHashes(): Promise<IbanHashMigration> {
  * Clears what the conversion replaced from the file: the write-ahead log is folded in and truncated,
  * and the file is rebuilt without its free pages. Best effort, and said so when it fails.
  */
-async function scrubOldValues(): Promise<boolean> {
+export async function scrubOldValues(): Promise<boolean> {
   try {
     const prisma = getPrismaClient();
     await prisma.$queryRawUnsafe("PRAGMA wal_checkpoint(TRUNCATE)");
