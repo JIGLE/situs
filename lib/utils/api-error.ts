@@ -63,6 +63,7 @@ const REASON_KEY = new Map<
   | "bankOutflowNotRent"
   | "bankLeaseRequired"
   | "bankMovementHasReceipt"
+  | "bankMovementNoPayer"
   | "bankMovementNotIgnored"
   | "bankMovementNotWaiting"
   | "bankTestMovement"
@@ -110,6 +111,7 @@ const REASON_KEY = new Map<
   ["bank_outflow_not_rent", "bankOutflowNotRent"],
   ["bank_lease_required", "bankLeaseRequired"],
   ["bank_movement_has_receipt", "bankMovementHasReceipt"],
+  ["bank_movement_no_payer", "bankMovementNoPayer"],
   ["bank_movement_not_ignored", "bankMovementNotIgnored"],
   ["bank_movement_not_waiting", "bankMovementNotWaiting"],
   ["bank_test_movement", "bankTestMovement"],

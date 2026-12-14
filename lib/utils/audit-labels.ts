@@ -54,6 +54,8 @@ export const AUDIT_ACTION_KEY = {
   OVERRIDE_MATCH: "overrideMatch",
   IGNORE_TRANSACTION: "ignoreTransaction",
   RESTORE_TRANSACTION: "restoreTransaction",
+  IGNORE_PAYER_ALWAYS: "ignorePayerAlways",
+  FORGET_IGNORED_PAYER: "forgetIgnoredPayer",
   LINK_PAYMENT: "linkPayment",
   LINK_EXPENSE: "linkExpense",
   UNLINK_EXPENSE: "unlinkExpense",

@@ -15,11 +15,12 @@ import {
   linkMovementToExpense,
   unlinkMovementFromExpense,
 } from "@/lib/services/expenses/bank-expenses";
+import { ignoreAlways } from "@/lib/services/bank/ignored-payers";
 
 export const runtime = "nodejs";
 
-// PUT /api/bank/transactions/[id] — confirm | reassign | ignore | restore | link a movement, or
-// link_expense | unlink_expense for money going out.
+// PUT /api/bank/transactions/[id] — confirm | reassign | ignore | ignore_always | restore | link a
+// movement, or link_expense | unlink_expense for money going out.
 async function handlePut(
   request: NextRequest,
   context?: { params?: Record<string, string> | Promise<Record<string, string>> },
@@ -42,6 +43,9 @@ async function handlePut(
     return createSuccessResponse(
       await linkMovementToExpense(scopeUserId, id, body.expenseId ?? ""),
     );
+  }
+  if (body.action === "ignore_always") {
+    return createSuccessResponse(await ignoreAlways(scopeUserId, id));
   }
   if (body.action === "unlink_expense") {
     return createSuccessResponse(await unlinkMovementFromExpense(scopeUserId, id));

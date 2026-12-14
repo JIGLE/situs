@@ -806,6 +806,7 @@
       "bankOutflowNotRent": "Uma saída de dinheiro não pode ser confirmada como renda.",
       "bankLeaseRequired": "Escolha o contrato a que este pagamento pertence, em Atribuir.",
       "bankMovementHasReceipt": "Este movimento já deu origem a um recibo. Apague primeiro esse recibo para o alterar.",
+      "bankMovementNoPayer": "Este movimento não indica pagador nem descrição, por isso não há como o reconhecer da próxima vez. Ignore-o apenas este.",
       "bankMovementNotIgnored": "Só um movimento ignorado pode ser reposto.",
       "bankMovementNotWaiting": "Só um movimento por rever pode ser ligado a um pagamento.",
       "bankTestMovement": "Um movimento de uma ligação de teste não corresponde a nenhum pagamento real, por isso não pode ser ligado, confirmado nem reatribuído.",
@@ -1540,7 +1541,8 @@
         "ignored": "Movimento ignorado. Fica em Ignorados.",
         "restored": "Movimento de volta a A rever.",
         "expenseLinked": "Ligado à despesa. Conta uma só vez.",
-        "expenseUnlinked": "Desligado. O movimento está de novo em A rever."
+        "expenseUnlinked": "Desligado. O movimento está de novo em A rever.",
+        "ignoredAlways": "{count, plural, one {Movimento ignorado} other {# movimentos ignorados}}. Os próximos deste pagador também serão ignorados."
       },
       "sync": {
         "noBank": "Nenhum banco ligado. Os movimentos chegam de um banco ligado em Configurações › Integrações.",
@@ -1555,6 +1557,16 @@
         "isThisOn": "É a de {date}",
         "record": "Registar como despesa",
         "unlink": "Desligar"
+      },
+      "ignoreAlways": "Ignorar sempre",
+      "ignoreAlwaysHint": "Ignorar este e todos os próximos movimentos do mesmo pagador",
+      "ignoredPayers": {
+        "title": "Ignorados sempre",
+        "help": "Os movimentos destes pagadores são ignorados quando chegam. Deixar de ignorar mantém os já ignorados; cada um pode ser reposto.",
+        "applied": "{count, plural, =0 {Nada ignorado desde então} one {# movimento ignorado desde então} other {# movimentos ignorados desde então}}",
+        "forget": "Deixar de ignorar",
+        "forgotten": "Este pagador deixou de ser ignorado.",
+        "noLabel": "Movimento sem descrição"
       }
     },
     "timeRange": "Intervalo de tempo",
@@ -2274,6 +2286,8 @@
     "confirmMatch": "Conciliação confirmada",
     "overrideMatch": "Conciliação reatribuída",
     "ignoreTransaction": "Movimento ignorado",
+    "ignorePayerAlways": "Pagador ignorado sempre",
+    "forgetIgnoredPayer": "Pagador deixou de ser ignorado",
     "restoreTransaction": "Movimento reposto para revisão",
     "linkPayment": "Movimento ligado a um pagamento registado",
     "linkExpense": "Movimento ligado a uma despesa",

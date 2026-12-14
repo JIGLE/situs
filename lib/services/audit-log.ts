@@ -63,6 +63,9 @@ export type AuditAction =
   | "OVERRIDE_MATCH"
   | "IGNORE_TRANSACTION"
   | "RESTORE_TRANSACTION"
+  // A payer the owner said to ignore always (not rent), and taken off that list.
+  | "IGNORE_PAYER_ALWAYS"
+  | "FORGET_IGNORED_PAYER"
   // A movement that is a payment the owner had recorded by hand: linked, nothing allocated.
   | "LINK_PAYMENT"
   // Money going out said to have paid an expense, by the owner or the import, and taken off it.
