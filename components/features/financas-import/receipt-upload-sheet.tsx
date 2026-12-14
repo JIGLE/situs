@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { CheckCircle2, FileUp } from "lucide-react";
+import { CheckCircle2, FileUp, FolderOpen } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -30,6 +30,7 @@ import { useApiError } from "@/lib/utils/api-error";
 import { MAX_CONTRACT_BYTES } from "@/lib/utils/contract-file";
 import { formatEuro } from "@/lib/utils/currency";
 import { formatDate, formatMonthYear } from "@/lib/utils/format-date";
+import { droppedFiles, onlyPdfs } from "./dropped-files";
 import { failureStatus, readRentReceipt, registerRentReceipt } from "./read-document";
 
 type Failure = "notPdf" | "tooLarge" | "noText" | "notReceipt" | "failed";
@@ -84,6 +85,9 @@ export interface ReceiptUploadSheetProps {
   onRegistered: () => void;
 }
 
+/** One file, as the list knows it: picking it again, or in its folder, does not list it twice. */
+const fileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
+
 const monthValue = (year: number, month: number) => `${year}-${String(month).padStart(2, "0")}`;
 
 /**
@@ -111,12 +115,28 @@ export function ReceiptUploadSheet({
   const [failures, setFailures] = useState<{ file: string; reason: Failure }[]>([]);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** Files from a folder or a drop that were not PDFs, left out. */
+  const [skipped, setSkipped] = useState(0);
+  /** How far a batch has gone, read or registered. */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  /** Seconds the batch is paused for the server's request limit. */
+  const [pausedFor, setPausedFor] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  // Picking a folder and dropping files need a mouse: a phone picks several files instead.
+  const [desktop, setDesktop] = useState(false);
+
+  useEffect(() => {
+    setDesktop(typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     setRows([]);
     setFailures([]);
+    setSkipped(0);
   }, [open]);
+
+  const onWait = (ms: number) => setPausedFor(Math.ceil(ms / 1000));
 
   const leaseOptions = useMemo(
     () =>
@@ -136,22 +156,36 @@ export function ReceiptUploadSheet({
   );
   const leaseLabel = (id: string) => leaseOptions.find((o) => o.id === id)?.label ?? "";
 
-  const handleFiles = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
+  /**
+   * Reads each file in turn and lists it as soon as it is read, so a folder of recibos shows its
+   * progress rather than a long silence. A file already listed is not read again. From a folder or
+   * a drop, files that are not PDFs are left out and counted; picked one by one, each says why.
+   */
+  const addFiles = async (picked: File[], fromFolder: boolean) => {
+    let files = picked;
+    if (fromFolder) {
+      const { pdfs, skipped: others } = onlyPdfs(picked);
+      files = pdfs;
+      if (others > 0) setSkipped((n) => n + others);
+    }
+    const listed = new Set(rows.map((r) => r.key));
+    files = files.filter((file) => !listed.has(fileKey(file)));
     if (files.length === 0) return;
     setReading(true);
-    const added: Row[] = [];
-    const failed: { file: string; reason: Failure }[] = [];
-    for (const file of files) {
+    setProgress({ done: 0, total: files.length });
+    for (const [index, file] of files.entries()) {
+      const failed = (reason: Failure) =>
+        setFailures((prev) => [...prev, { file: file.name, reason }]);
+      setProgress({ done: index, total: files.length });
       if (file.size > MAX_CONTRACT_BYTES) {
-        failed.push({ file: file.name, reason: "tooLarge" });
+        failed("tooLarge");
         continue;
       }
       try {
-        const { receipt, proposal } = await readRentReceipt(file);
+        const { receipt, proposal } = await readRentReceipt(file, onWait);
+        setPausedFor(null);
         if (!receipt.recognised) {
-          failed.push({ file: file.name, reason: "notReceipt" });
+          failed("notReceipt");
           continue;
         }
         const leaseId =
@@ -163,8 +197,8 @@ export function ReceiptUploadSheet({
           : preset
             ? monthValue(preset.year, preset.month)
             : "";
-        added.push({
-          key: `${file.name}:${file.size}:${file.lastModified}`,
+        const row: Row = {
+          key: fileKey(file),
           file,
           receipt,
           leaseId,
@@ -188,21 +222,31 @@ export function ReceiptUploadSheet({
           allowTermChange: false,
           acceptDifference: false,
           candidateIds: proposal.candidates.map((c) => c.leaseId),
-        });
+        };
+        setRows((prev) => (prev.some((r) => r.key === row.key) ? prev : [...prev, row]));
       } catch (err) {
+        setPausedFor(null);
         const status = failureStatus(err);
-        failed.push({
-          file: file.name,
-          reason: status === 415 ? "notPdf" : status === 422 ? "noText" : "failed",
-        });
+        failed(status === 415 ? "notPdf" : status === 422 ? "noText" : "failed");
       }
     }
-    setRows((prev) => {
-      const seen = new Set(prev.map((r) => r.key));
-      return [...prev, ...added.filter((r) => !seen.has(r.key))];
-    });
-    setFailures((prev) => [...prev, ...failed]);
+    setProgress(null);
     setReading(false);
+  };
+
+  const handleFiles = (fromFolder: boolean) => (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    void addFiles(files, fromFolder);
+  };
+
+  const handleDrop = async (event: React.DragEvent) => {
+    event.preventDefault();
+    setDragging(false);
+    if (reading || saving) return;
+    const { files, fromFolder } = await droppedFiles(event.dataTransfer);
+    // Several files dropped at once are treated as a folder: whatever is not a PDF is left out.
+    await addFiles(files, fromFolder || files.length > 1);
   };
 
   const change = (key: string, patch: Partial<Row>) =>
@@ -238,7 +282,12 @@ export function ReceiptUploadSheet({
   const handleRegister = async () => {
     setSaving(true);
     let registered = 0;
-    for (const row of ready) {
+    // Oldest month first, as the months were paid: a recibo that moves a bank payment finds it
+    // where the waterfall left it.
+    const queue = [...ready].sort((a, b) => a.month.localeCompare(b.month));
+    setProgress({ done: 0, total: queue.length });
+    for (const [index, row] of queue.entries()) {
+      setProgress({ done: index, total: queue.length });
       try {
         const result = await registerRentReceipt(
           row.file,
@@ -248,22 +297,26 @@ export function ReceiptUploadSheet({
             Boolean(row.proposed?.term?.startDate) &&
             row.allowTermChange,
           differs(row) && row.acceptDifference,
+          onWait,
         );
+        setPausedFor(null);
         change(row.key, { done: result.outcome, error: undefined });
         if (["create", "attach", "move", "update"].includes(result.outcome)) registered += 1;
       } catch (err) {
+        setPausedFor(null);
         change(row.key, { error: apiError(err) });
         // Signed out: every recibo after this one would be refused the same way. Say so on each
         // and stop, so the owner signs in again and registers the rest, rather than meeting a wall
         // of the same error.
         if (failureStatus(err) === 401) {
           const message = apiError(err);
-          const left = new Set(ready.slice(ready.indexOf(row) + 1).map((r) => r.key));
+          const left = new Set(queue.slice(index + 1).map((r) => r.key));
           setRows((prev) => prev.map((r) => (left.has(r.key) ? { ...r, error: message } : r)));
           break;
         }
       }
     }
+    setProgress(null);
     setSaving(false);
     if (registered > 0) {
       success(t("registered", { count: registered }));
@@ -323,7 +376,7 @@ export function ReceiptUploadSheet({
   const allDone = rows.length > 0 && !pending;
 
   return (
-    <Sheet open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
+    <Sheet open={open} onOpenChange={(next) => !saving && !reading && onOpenChange(next)}>
       <SheetContent side="center" className="md:max-w-2xl">
         <SheetHeader className="pr-14">
           <SheetTitle>{t("title")}</SheetTitle>
@@ -339,17 +392,70 @@ export function ReceiptUploadSheet({
             type="file"
             accept=".pdf,application/pdf"
             multiple
-            onChange={handleFiles}
+            onChange={handleFiles(false)}
             className="hidden"
             disabled={reading || saving}
           />
-          <Label
-            htmlFor="financas-recibos"
-            className="flex min-h-11 cursor-pointer items-center justify-center gap-2 border border-dashed border-[var(--color-border)] bg-[var(--color-secondary)] px-4 py-3 text-sm transition-colors hover:bg-[var(--color-surface-hover)]"
+          {desktop && (
+            <input
+              id="financas-recibos-folder"
+              type="file"
+              // A folder's every file: set on the element, since React knows no such attribute.
+              ref={(el) => {
+                if (el) el.webkitdirectory = true;
+              }}
+              onChange={handleFiles(true)}
+              className="hidden"
+              disabled={reading || saving}
+            />
+          )}
+          <div
+            onDragOver={(event) => {
+              event.preventDefault();
+              if (!dragging) setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => void handleDrop(event)}
+            data-dragging={dragging || undefined}
+            className="flex flex-col gap-2 border border-dashed border-[var(--color-border)] bg-[var(--color-secondary)] p-2 data-[dragging]:border-[var(--color-primary)] data-[dragging]:bg-[var(--color-surface-hover)] md:flex-row"
           >
-            <FileUp className="h-4 w-4 shrink-0" />
-            {reading ? t("reading") : rows.length > 0 ? t("addMore") : t("choose")}
-          </Label>
+            <Label
+              htmlFor="financas-recibos"
+              className="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 px-4 py-2 text-sm transition-colors hover:bg-[var(--color-surface-hover)]"
+            >
+              <FileUp className="h-4 w-4 shrink-0" />
+              {reading ? t("reading") : rows.length > 0 ? t("addMore") : t("choose")}
+            </Label>
+            {desktop && (
+              <Label
+                htmlFor="financas-recibos-folder"
+                className="flex min-h-11 cursor-pointer items-center justify-center gap-2 px-4 py-2 text-sm transition-colors hover:bg-[var(--color-surface-hover)]"
+              >
+                <FolderOpen className="h-4 w-4 shrink-0" />
+                {t("chooseFolder")}
+              </Label>
+            )}
+          </div>
+          {desktop && rows.length === 0 && !reading && (
+            <p className="text-xs text-[var(--color-muted-foreground)]">{t("dropHint")}</p>
+          )}
+
+          {(progress || pausedFor) && (
+            <p className="text-sm text-[var(--color-muted-foreground)]" aria-live="polite">
+              {progress &&
+                t(saving ? "registering" : "readingCount", {
+                  current: Math.min(progress.done + 1, progress.total),
+                  total: progress.total,
+                })}
+              {pausedFor && <> {t("paused", { seconds: pausedFor })}</>}
+            </p>
+          )}
+
+          {skipped > 0 && (
+            <p className="text-xs text-[var(--color-muted-foreground)]">
+              {t("skipped", { count: skipped })}
+            </p>
+          )}
 
           {failures.length > 0 && (
             <ul className="space-y-1 text-sm text-destructive" aria-live="polite">

@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
-import { renderWithProviders, screen, waitFor } from "@/tests/helpers/render-with-providers";
+import {
+  fireEvent,
+  renderWithProviders,
+  screen,
+  waitFor,
+} from "@/tests/helpers/render-with-providers";
 import type { ParsedRentReceipt } from "@/lib/services/financas-import/rent-receipt";
 import { ReceiptUploadSheet } from "./receipt-upload-sheet";
 
@@ -114,6 +119,7 @@ describe("ReceiptUploadSheet: a recibo on the right payment", () => {
         "2026-03",
         false,
         true,
+        expect.any(Function),
       ),
     );
   });
@@ -135,7 +141,56 @@ describe("ReceiptUploadSheet: a recibo on the right payment", () => {
         "2026-03",
         false,
         false,
+        expect.any(Function),
       ),
     );
+  });
+});
+
+describe("ReceiptUploadSheet: many recibos at once", () => {
+  const pdf = (name: string) => new File(["%PDF"], name, { type: "application/pdf" });
+  const recibo = (number: string, month: number) => ({
+    receipt: {
+      ...RECIBO,
+      number,
+      periodStart: `2026-${String(month).padStart(2, "0")}-01`,
+    },
+    proposal: proposal({ month: { year: 2026, month }, outcome: "create" }),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    docs.registerRentReceipt.mockResolvedValue({ outcome: "create", receiptIds: ["r-1"] });
+  });
+
+  it("takes a drop of several files, leaves out what is not a PDF, and registers the oldest month first", async () => {
+    docs.readRentReceipt.mockImplementation(async (file: File) =>
+      file.name === "marco.pdf" ? recibo("3", 3) : recibo("1", 1),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ReceiptUploadSheet open onOpenChange={() => {}} onRegistered={() => {}} />,
+      { initialLocale: "pt" },
+    );
+
+    const zone = screen.getByText("Escolher PDFs dos recibos").closest("div") as Element;
+    fireEvent.drop(zone, {
+      dataTransfer: {
+        files: [pdf("marco.pdf"), new File(["x"], "notas.txt"), pdf("janeiro.pdf")],
+      },
+    });
+
+    await waitFor(() => expect(docs.readRentReceipt).toHaveBeenCalledTimes(2));
+    await screen.findByText(/n\.º 1$/);
+    expect(screen.getByText(/n\.º 3$/)).toBeInTheDocument();
+    expect(screen.getByText(/1 ficheiro que não é PDF foi ignorado/)).toBeInTheDocument();
+    expect(docs.readRentReceipt).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole("button", { name: /Registar 2 recibos/ }));
+    await waitFor(() => expect(docs.registerRentReceipt).toHaveBeenCalledTimes(2));
+    expect(docs.registerRentReceipt.mock.calls.map((call) => call[2])).toEqual([
+      "2026-01",
+      "2026-03",
+    ]);
   });
 });

@@ -316,7 +316,9 @@ e2e/                    # Playwright E2E tests
 - **Import from Finanças**: the Portal exports no list, so setup reads its PDFs
   (`lib/services/financas-import/`, pure readers over `unpdf`'s text; `POST /api/financas-import`
   reads and stores nothing). **Recibos de renda** (`rent-receipt.ts`) are uploaded from the rent
-  matrix, one or many: matched to a lease by a tenant's NIF, they go on the ledger through
+  matrix, one or many, or (with a mouse) a whole folder picked or dropped: each file is read and listed as
+  it is read, and requests go out paced under the shared 100-a-minute limit, waiting out a 429's
+  `Retry-After` (`components/features/financas-import/pace.ts`), registered oldest month first. Matched to a lease by a tenant's NIF, they go on the ledger through
   `POST /api/receipts/financas` (`lib/services/receipts/financas-receipts.ts`), which pays the month
   when nothing did, gives its number to the payment already there otherwise, and files the PDF as
   the receipt's archive. A month nothing paid takes a bank payment of the recibo's amount, booked
