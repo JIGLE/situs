@@ -374,13 +374,29 @@ describe("mapping a transaction", () => {
     ).toBeNull();
   });
 
-  it("falls back to the other party when a bank populates only one side", () => {
+  it("never takes the owner's own side as the payer of money coming in", () => {
+    // The creditor of money in is the owner's account: "JOSE ... CS" is not who paid the rent.
     const row = mapTransaction({
       ...base,
       credit_debit_indicator: "CRDT",
-      creditor: { name: "Only Side Given" },
+      creditor: { name: "Account Holder" },
+      creditor_account: { iban: "PT50000000000000000000001" },
+      remittance_information: ["TRF DE ANA COSTA"],
     });
-    expect(row?.counterpartyName).toBe("Only Side Given");
+    expect(row?.counterpartyName).toBeUndefined();
+    expect(row?.counterpartyIban).toBeUndefined();
+    expect(row?.reference).toBe("TRF DE ANA COSTA");
+  });
+
+  it("nor as the payee of money going out", () => {
+    const row = mapTransaction({
+      ...base,
+      credit_debit_indicator: "DBIT",
+      debtor: { name: "Account Holder" },
+      debtor_account: { iban: "PT50000000000000000000001" },
+    });
+    expect(row?.counterpartyName).toBeUndefined();
+    expect(row?.counterpartyIban).toBeUndefined();
   });
 });
 

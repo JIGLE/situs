@@ -424,15 +424,13 @@ export function mapTransaction(tx: EnableBankingTransaction): BankRow | null {
   }
 
   // Which party is the counterparty depends on direction: money IN comes from the debtor (the
-  // tenant), money OUT goes to the creditor. Banks frequently populate only one side, so each
-  // falls back to the other rather than dropping the name.
+  // tenant), money OUT goes to the creditor. The other side is the owner's own account, so a
+  // movement that names only that side names no counterparty: falling back to it made the owner
+  // the payer of their own rent (and taught that name, or that IBAN, as a tenant's). The payer is
+  // then read from the text, as for a bank that sends no party at all (`payer-name.ts`).
   const incoming = amount > 0;
-  const counterpartyName = incoming
-    ? (tx.debtor?.name ?? tx.creditor?.name)
-    : (tx.creditor?.name ?? tx.debtor?.name);
-  const counterpartyIban = incoming
-    ? (tx.debtor_account?.iban ?? tx.creditor_account?.iban)
-    : (tx.creditor_account?.iban ?? tx.debtor_account?.iban);
+  const counterpartyName = incoming ? tx.debtor?.name : tx.creditor?.name;
+  const counterpartyIban = incoming ? tx.debtor_account?.iban : tx.creditor_account?.iban;
 
   const remittance = Array.isArray(tx.remittance_information)
     ? tx.remittance_information.join(" ")

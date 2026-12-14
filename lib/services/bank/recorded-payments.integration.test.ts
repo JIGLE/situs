@@ -303,9 +303,10 @@ describe("recorded payments — real Prisma client + real SQLite file", () => {
       { bookingDate, amount: RENT, counterpartyName: w.tenant.name, reference },
     ]);
     expect(summary).toMatchObject({ imported: 1, needsReview: 1 });
-    const movement = await prisma.bankTransaction.findFirstOrThrow({
-      where: { userId: w.user.id, reference },
-    });
+    // The text is encrypted at rest: a movement is found by reading it, not by a query on it.
+    const movement = (await prisma.bankTransaction.findMany({ where: { userId: w.user.id } })).find(
+      (t) => t.reference === reference,
+    )!;
     // The payer's name, the rent and a rent word: enough to suggest the lease, not to allocate it.
     expect(movement.suggestedLeaseId).toBe(w.lease.id);
     return movement;
@@ -462,9 +463,10 @@ describe("recorded payments — real Prisma client + real SQLite file", () => {
     ]);
 
     expect(summary).toMatchObject({ imported: 1, autoMatched: 1, needsReview: 0 });
-    const movement = await prisma.bankTransaction.findFirstOrThrow({
-      where: { userId: w.user.id, reference: "renda novembro" },
-    });
+    // The text is encrypted at rest: a movement is found by reading it, not by a query on it.
+    const movement = (await prisma.bankTransaction.findMany({ where: { userId: w.user.id } })).find(
+      (t) => t.reference === "renda novembro",
+    )!;
     expect(movement).toMatchObject({ status: "matched_confirmed", receiptId: recibo.id });
     // The recibo already paid the month: the movement adds no money.
     expect(await ledgerOf(w)).toEqual(before);

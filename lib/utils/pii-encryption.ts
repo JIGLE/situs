@@ -181,6 +181,11 @@ export const PII_FIELDS: Record<string, string[]> = {
   Tenant: ["phone", "taxId", "idDocument"],
   LeaseParty: ["taxId", "idDocument"],
   PayerName: ["name"],
+  // Who paid and what the bank wrote: Millennium BCP names the payer only in the text ("TRF DE
+  // <name>"), and the stored row carries both. Matching reads them decrypted, never by a query.
+  BankTransaction: ["counterpartyName", "reference", "rawData"],
+  // The name the bank showed on a movement the owner confirmed, kept with that account.
+  PayerAccount: ["holderName"],
 };
 
 /**

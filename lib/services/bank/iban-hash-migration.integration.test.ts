@@ -90,9 +90,10 @@ describe("IBAN hash migration — real Prisma client + real SQLite file", () => 
       reference: ref,
     };
     const summary = await imp.importBankRows(w.user.id, [row], "manual_entry");
-    const movement = await prisma.bankTransaction.findFirstOrThrow({
-      where: { userId: w.user.id, reference: ref },
-    });
+    // The text is encrypted at rest: a movement is found by reading it, not by a query on it.
+    const movement = (await prisma.bankTransaction.findMany({ where: { userId: w.user.id } })).find(
+      (t) => t.reference === ref,
+    )!;
     return { summary, movement, row };
   }
 

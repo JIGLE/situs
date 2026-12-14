@@ -46,6 +46,15 @@ const INDEX_EXEMPT = new Set([
  */
 const RETIRED_CLAIMS = [
   {
+    // Payer names and bank text are encrypted at rest (rent-matching step 7).
+    pattern:
+      /The matching engine reads it to score a movement against a lease|The remittance line\. Read for reference-month parsing|Payer names are stored unencrypted/,
+    retired: "2026-12-14 (payer names and bank text encrypted)",
+    because:
+      "BankTransaction.counterpartyName, reference and rawData and PayerAccount.holderName are in " +
+      "PII_FIELDS, and payer-text-encryption.ts encrypts the values stored before",
+  },
+  {
     // Start-up schema sync: a refused push now stops the start; nothing forces data loss by default.
     pattern:
       /forces the sync, dropping what is gone|retries with `--accept-data-loss`|AUTO_DB_SCHEMA_SYNC_FORCE=false` stops it|runs an additive `prisma db push`/,
