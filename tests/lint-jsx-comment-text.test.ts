@@ -40,8 +40,9 @@ describe("situs/jsx-no-comment-textnodes", { timeout: 30_000 }, () => {
       "components/features/property/property-list.tsx",
       "app/[locale]/(main)/layout.tsx",
     ]) {
-      const { rules } = await eslint.calculateConfigForFile(file);
-      expect(rules["situs/jsx-no-comment-textnodes"], file).toEqual([2]);
+      // ESLint 10.16 types this as possibly undefined (a file no config covers).
+      const config = await eslint.calculateConfigForFile(file);
+      expect(config?.rules?.["situs/jsx-no-comment-textnodes"], file).toEqual([2]);
     }
   });
 

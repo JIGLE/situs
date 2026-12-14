@@ -2,7 +2,6 @@ import { describe, it, expect, afterEach } from "vitest";
 import { render, screen } from "@/tests/helpers/render-with-providers";
 import { act } from "react";
 import { useSession } from "next-auth/react";
-import React from "react";
 
 function TestComponent() {
   const { data } = useSession();
