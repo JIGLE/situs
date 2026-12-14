@@ -34,6 +34,12 @@ export interface PaymentInput {
 
 export type AllocationEntryType = "rent" | "partial" | "overpayment_credit";
 
+/**
+ * What a stored allocation may be: an engine entry, or the IRS an entity tenant withheld from a
+ * payment (`withheldFrom`), which settles the rest of the month with the payment's receipt.
+ */
+export type StoredAllocationType = AllocationEntryType | "adjustment" | "withholding";
+
 export interface AllocationEntry {
   period: PeriodRef & {
     id?: string;

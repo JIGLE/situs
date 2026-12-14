@@ -291,6 +291,7 @@ describe("getRentMonth", () => {
     expect(result?.payments).toEqual([
       {
         amount: 800,
+        withheld: 0,
         allocatedAt: "2026-08-02T09:30:00.000Z",
         receipt: {
           id: "receipt-1",
@@ -357,6 +358,29 @@ describe("getRentMonth", () => {
     // An earlier month the lease still owes is named all the same.
     expect(result?.olderUnpaid).toEqual({ year: 2026, month: 6 });
     expect(prismaMock.bankTransaction.findMany).not.toHaveBeenCalled();
+  });
+
+  it("shows it with the payment it was withheld from, not as a payment of its own", async () => {
+    prismaMock.rentPeriod.findMany.mockResolvedValue([
+      month(2026, 8, { status: "paid", allocatedAmount: 800, paidAt: due(2026, 8) }),
+    ]);
+    const receipt = {
+      id: "receipt-lda",
+      date: new Date("2026-08-01T00:00:00.000Z"),
+      amount: 600,
+      lifecycle: "draft",
+      source: "automation",
+    };
+    const at = new Date("2026-08-01T00:00:00.000Z");
+    prismaMock.paymentAllocation.findMany.mockResolvedValue([
+      { amount: 600, type: "rent", allocatedAt: at, receipt },
+      { amount: 200, type: "withholding", allocatedAt: at, receipt },
+    ]);
+
+    const result = await getRentMonth("user-1", "lease-ze", 2026, 8, NOW);
+
+    expect(result?.payments).toHaveLength(1);
+    expect(result?.payments[0]).toMatchObject({ amount: 600, withheld: 200 });
   });
 
   describe("where the money came from", () => {
@@ -536,7 +560,13 @@ describe("getRentMonth", () => {
 
       expect(prismaMock.bankTransaction.findMany).not.toHaveBeenCalled();
       expect(result?.payments).toEqual([
-        { amount: 400, allocatedAt: "2026-08-02T09:30:00.000Z", receipt: null, movements: [] },
+        {
+          amount: 400,
+          withheld: 0,
+          allocatedAt: "2026-08-02T09:30:00.000Z",
+          receipt: null,
+          movements: [],
+        },
       ]);
     });
   });

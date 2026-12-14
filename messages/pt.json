@@ -1636,7 +1636,8 @@
         "recorded": "Este contrato já tem um pagamento de {amount} registado à mão a {date}. Este movimento é esse pagamento?",
         "samePayment": "É esse pagamento",
         "newPayment": "É outro pagamento"
-      }
+      },
+      "withheld": "+ {amount} de IRS retido pelo inquilino (conta como pago)"
     },
     "recordPayment": {
       "title": "Registar pagamento",

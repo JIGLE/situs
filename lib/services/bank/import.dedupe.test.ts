@@ -97,6 +97,8 @@ const { prismaMock, store, resetStore } = vi.hoisted(() => {
       findUniqueOrThrow: vi.fn(async () => ({ tenantId: "tenant-1", propertyId: "property-1" })),
     },
     rentPeriod: { findMany: vi.fn(async () => []) },
+    // The tenants' NIFs, for whether one withholds IRS: a person's.
+    tenant: { findMany: vi.fn(async () => [{ id: "tenant-1", taxId: "123456789" }]) },
     reconciliationRule: { findMany: vi.fn(async () => []), update: vi.fn() },
     // The accounts the owner confirmed: none, unless a test says otherwise.
     payerAccount: {

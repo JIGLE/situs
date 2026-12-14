@@ -45,6 +45,8 @@ const { prismaMock, transactionSpy, txClient } = vi.hoisted(() => {
   const prismaMock = {
     receipt: { findUnique: vi.fn() },
     lease: { findMany: vi.fn(), findUnique: vi.fn() },
+    // The payer's NIF, for whether it withholds IRS: a person's, unless a test says otherwise.
+    tenant: { findUnique: vi.fn(async () => ({ taxId: "123456789" })) },
     $transaction: transactionSpy,
   };
   return { prismaMock, transactionSpy, txClient };

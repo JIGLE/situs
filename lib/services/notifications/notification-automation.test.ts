@@ -284,6 +284,17 @@ describe("recibo de renda deadline (rent_receipt_due, PT only)", () => {
     );
   });
 
+  it("chases the receipt once for the money, not again for the IRS an entity withheld", async () => {
+    const { result } = await run({
+      allocations: [
+        allocation({ type: "rent" }),
+        allocation({ id: "alloc-irs", type: "withholding", amount: 200 }),
+      ],
+    });
+
+    expect(result.receiptReminders).toBe(1);
+  });
+
   it("ignores a reversed allocation — that money was taken back", async () => {
     const { result } = await run({
       allocations: [allocation({ reversedAt: new Date() })],

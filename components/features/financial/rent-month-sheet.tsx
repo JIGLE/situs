@@ -268,6 +268,11 @@ export function RentMonthSheet({ monthRef, open, onClose, onChanged }: Props) {
                               </span>
                               <span className="tabular-nums">{formatEuro(payment.amount)}</span>
                             </div>
+                            {payment.withheld > 0 ? (
+                              <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">
+                                {t("withheld", { amount: formatEuro(payment.withheld) })}
+                              </p>
+                            ) : null}
                             {payment.receipt?.financasNumber != null ? (
                               <p className="mt-0.5 flex items-center gap-1 text-xs text-[var(--semantic-success-readable)]">
                                 <RECIBO_ICON className="h-3.5 w-3.5 shrink-0" aria-hidden />

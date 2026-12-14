@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validatePortugueseNIF } from "./tax-id-validation";
+import { isEntityNif, validatePortugueseNIF } from "./tax-id-validation";
 
 describe("validatePortugueseNIF", () => {
   it("accepts a NIF whose check digit matches, however it is spaced", () => {
@@ -36,5 +36,19 @@ describe("validatePortugueseNIF", () => {
     expect(validatePortugueseNIF("460000004")).toBe(false);
     expect(validatePortugueseNIF("499999991")).toBe(false);
     expect(validatePortugueseNIF("012345679")).toBe(false);
+  });
+});
+
+describe("isEntityNif", () => {
+  it("is true for a valid NIF starting 5, 6, 7, 8 or 9 (a company, the State)", () => {
+    expect(isEntityNif("500100144")).toBe(true);
+    expect(isEntityNif("500 100 144")).toBe(true);
+  });
+
+  it("is false for an individual, a non-resident individual, or no valid NIF", () => {
+    expect(isEntityNif("123456789")).toBe(false);
+    expect(isEntityNif("451234561")).toBe(false);
+    expect(isEntityNif("500100145")).toBe(false);
+    expect(isEntityNif(null)).toBe(false);
   });
 });

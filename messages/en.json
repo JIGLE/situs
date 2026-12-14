@@ -1636,7 +1636,8 @@
         "recorded": "This contract already has a payment of {amount} recorded by hand on {date}. Is this movement that payment?",
         "samePayment": "Same payment",
         "newPayment": "Another payment"
-      }
+      },
+      "withheld": "+ {amount} IRS withheld by the tenant (counts as paid)"
     },
     "recordPayment": {
       "title": "Record payment",

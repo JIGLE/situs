@@ -1,5 +1,5 @@
 import { round2 } from "@/lib/utils/money";
-import { validatePortugueseNIF } from "@/lib/utils/tax-id-validation";
+import { isEntityNif, validatePortugueseNIF } from "@/lib/utils/tax-id-validation";
 import type { EmitirReciboFields, EmitirReciboTenant } from "./soap";
 
 /**
@@ -79,9 +79,6 @@ export const MAX_TEST_MONTHS = 12;
 /** AT's contract numbers are `long`: up to 18 digits is always one. */
 const CONTRACT_NUMBER = /^\d{1,18}$/;
 
-/** An individual's NIF starts 1, 2 or 3, or 45 for a non-resident; any other is an entity's. */
-const INDIVIDUAL_NIF = /^(?:[123]|45)/;
-
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /** The first and last day of a month, as AT reads a period. */
@@ -121,7 +118,7 @@ export function tenantBlockers(tenant: AtTenant): AtReceiptBlocker[] {
   }
   if (!tenant.nif) return [{ code: "tenant_nif_missing", name }];
   if (!validatePortugueseNIF(tenant.nif)) return [{ code: "tenant_nif_invalid", name }];
-  if (!INDIVIDUAL_NIF.test(tenant.nif)) return [{ code: "tenant_entity", name }];
+  if (isEntityNif(tenant.nif)) return [{ code: "tenant_entity", name }];
   return [];
 }
 

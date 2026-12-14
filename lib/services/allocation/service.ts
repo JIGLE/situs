@@ -11,7 +11,14 @@
 import { getPrismaClient } from "@/lib/services/database/database";
 import { logAudit } from "@/lib/services/audit-log";
 
-import { derivePeriodStatus, deriveTenantStatus, periodDueDate, planAllocation } from "./engine";
+import {
+  derivePeriodStatus,
+  deriveTenantStatus,
+  periodDueDate,
+  planAllocation,
+  withheldFrom,
+} from "./engine";
+import { isEntityNif } from "@/lib/utils/tax-id-validation";
 import { MONEY_EPSILON } from "@/lib/utils/money";
 import { rentForMonth, type PendingIncrease } from "@/lib/utils/rent-increase";
 import type { AllocationPlan, PeriodSnapshot, RentPeriodStatus } from "./types";
@@ -298,6 +305,14 @@ export async function allocateReceipt(receiptId: string): Promise<AllocationPlan
   }
   const resolvedLeaseId = leaseId;
 
+  // An entity tenant withholds 25% IRS. Its NIF is read through the tenant's own model, which
+  // decrypts it, before the transaction.
+  const payer = await prisma.tenant.findUnique({
+    where: { id: receipt.tenantId },
+    select: { taxId: true },
+  });
+  const withholds = isEntityNif(payer?.taxId);
+
   const now = new Date();
 
   const outcome = await prisma.$transaction(async (tx) => {
@@ -319,13 +334,16 @@ export async function allocateReceipt(receiptId: string): Promise<AllocationPlan
       allocatedAmount: p.status === "waived" ? p.dueAmount : p.allocatedAmount,
     }));
 
+    const startAt = namedMonth(receipt.referenceMonth);
+    // Three quarters of the month from an entity: the month is paid, the rest as IRS withheld.
+    const withheld = withholds ? withheldFrom(receipt.amount, snapshots, startAt) : 0;
     const plan = planAllocation({
-      payment: { id: receipt.id, amount: receipt.amount, bookingDate: receipt.date },
+      payment: { id: receipt.id, amount: receipt.amount + withheld, bookingDate: receipt.date },
       periods: snapshots,
       horizonMonths: HORIZON_MONTHS,
-      startAt: namedMonth(receipt.referenceMonth),
+      startAt,
     });
-    if (plan.entries.length === 0) return { plan, lease: null, created };
+    if (plan.entries.length === 0) return { plan, lease: null, created, withheld: 0 };
 
     const lease = await tx.lease.findUniqueOrThrow({ where: { id: resolvedLeaseId } });
 
@@ -362,17 +380,35 @@ export async function allocateReceipt(receiptId: string): Promise<AllocationPlan
       }
       primaryPeriodId ??= periodId;
 
+      // The month the IRS was withheld from takes it as its own row beside the money received,
+      // so the receipt's allocations add up to the month's rent and reverse with it.
+      const isWithheldMonth = withheld > 0 && primaryPeriodId === periodId;
       await tx.paymentAllocation.create({
         data: {
           userId: lease.userId,
           rentPeriodId: periodId,
           receiptId: receipt.id,
-          amount: entry.amount,
+          amount: isWithheldMonth
+            ? Math.round((entry.amount - withheld) * 100) / 100
+            : entry.amount,
           type: entry.type,
           allocatedAt: receipt.date,
           createdBy: "system",
         },
       });
+      if (isWithheldMonth) {
+        await tx.paymentAllocation.create({
+          data: {
+            userId: lease.userId,
+            rentPeriodId: periodId,
+            receiptId: receipt.id,
+            amount: withheld,
+            type: "withholding",
+            allocatedAt: receipt.date,
+            createdBy: "system",
+          },
+        });
+      }
 
       const allocatedAmount = periodRow.allocatedAmount + entry.amount;
       const fullyPaid = allocatedAmount >= periodRow.dueAmount - 0.005;
@@ -418,11 +454,11 @@ export async function allocateReceipt(receiptId: string): Promise<AllocationPlan
       },
     });
 
-    return { plan, lease, created };
+    return { plan, lease, created, withheld };
   });
 
   if (!outcome) return null;
-  const { plan, lease, created } = outcome;
+  const { plan, lease, created, withheld } = outcome;
   if (created) await auditGenerated(created);
   if (!lease) return plan;
 
@@ -439,6 +475,7 @@ export async function allocateReceipt(receiptId: string): Promise<AllocationPlan
         type: e.type,
       })),
       warnings: plan.warnings,
+      ...(withheld > 0 ? { withheld } : {}),
     },
   });
 

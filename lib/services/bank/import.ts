@@ -22,6 +22,7 @@ import { ConflictError, ResourceNotFoundError } from "@/lib/utils/error-handling
 import { logger } from "@/lib/utils/logger";
 import { hashIban } from "@/lib/utils/iban-hash";
 import { encryptPII } from "@/lib/utils/pii-encryption";
+import { isEntityNif } from "@/lib/utils/tax-id-validation";
 import { allocateReceipt } from "@/lib/services/allocation/service";
 import { isTestConnection } from "@/lib/services/bank/metadata";
 import { linkSureRecurringPayments } from "@/lib/services/expenses/bank-expenses";
@@ -181,6 +182,33 @@ export async function buildLeaseCandidates(userId: string): Promise<LeaseCandida
     orderBy: [{ year: "asc" }, { month: "asc" }],
     select: { leaseId: true, dueAmount: true, allocatedAmount: true },
   });
+  // What the months now owed come to: a yearly update pending from a month on makes that month
+  // owe its rent while the lease still names the old one. Months up to the next one's due date.
+  const horizon = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000);
+  const owed = await prisma.rentPeriod.findMany({
+    where: {
+      userId,
+      status: { not: "waived" },
+      dueDate: { lte: horizon },
+      leaseId: { in: leases.map((l) => l.id) },
+    },
+    select: { leaseId: true, dueAmount: true, allocatedAmount: true },
+  });
+  const owedByLease = new Map<string, Set<number>>();
+  for (const p of owed) {
+    if (p.allocatedAmount >= p.dueAmount - EPSILON) continue;
+    if (!owedByLease.has(p.leaseId)) owedByLease.set(p.leaseId, new Set());
+    owedByLease.get(p.leaseId)!.add(p.dueAmount);
+  }
+
+  // An entity tenant withholds 25% IRS. The NIF is read through the tenant's own model, which
+  // decrypts it: a nested select would hand back the ciphertext.
+  const tenants = await prisma.tenant.findMany({
+    where: { userId, id: { in: leases.map((l) => l.tenantId) } },
+    select: { id: true, taxId: true },
+  });
+  const entityTenants = new Set(tenants.filter((t) => isEntityNif(t.taxId)).map((t) => t.id));
+
   const remainderByLease = new Map<string, number>();
   for (const p of partials) {
     if (p.allocatedAmount >= p.dueAmount - EPSILON) continue;
@@ -197,6 +225,10 @@ export async function buildLeaseCandidates(userId: string): Promise<LeaseCandida
     learnedIbanHashes: learnedByTenant.get(lease.tenantId) ?? [],
     learnedNameKeys: learnedNamesByTenant.get(lease.tenantId) ?? [],
     knownRemainder: remainderByLease.get(lease.id),
+    owedAmounts: [...(owedByLease.get(lease.id) ?? [])].filter(
+      (amount) => Math.abs(amount - lease.monthlyRent) > EPSILON,
+    ),
+    withholds: entityTenants.has(lease.tenantId),
     propertyTokens: [lease.property.name, lease.property.address]
       .filter(Boolean)
       .flatMap((text) => normalizeText(text).split(" "))
