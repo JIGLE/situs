@@ -163,7 +163,10 @@ export interface RentMonthMovement {
 }
 
 export interface RentMonthPayment {
+  /** The money received, for this month. */
   amount: number;
+  /** The IRS an entity tenant withheld from this payment, which the month counts as paid; 0 when none. */
+  withheld: number;
   allocatedAt: string;
   receipt: {
     id: string;
@@ -261,6 +264,7 @@ export async function getRentMonth(
         orderBy: { allocatedAt: "asc" },
         select: {
           amount: true,
+          type: true,
           allocatedAt: true,
           receipt: {
             select: {
@@ -333,23 +337,31 @@ export async function getRentMonth(
           paidAt: target.paidAt ? target.paidAt.toISOString() : null,
         }
       : null,
-    payments: allocations.map((a) => ({
-      amount: a.amount,
-      allocatedAt: a.allocatedAt.toISOString(),
-      receipt: a.receipt
-        ? {
-            id: a.receipt.id,
-            date: a.receipt.date.toISOString().slice(0, 10),
-            amount: a.receipt.amount,
-            lifecycle: a.receipt.lifecycle,
-            source: a.receipt.source,
-            financasNumber: a.receipt.financasNumber,
-            reciboDocumentId:
-              a.receipt.financasNumber != null ? (recibos.get(a.receipt.id) ?? null) : null,
-          }
-        : null,
-      movements: a.receipt ? movementsOf(a.receipt.id) : [],
-    })),
+    // The IRS withheld from a payment is a row of its own on the ledger: shown with that payment.
+    payments: allocations
+      .filter((a) => a.type !== "withholding")
+      .map((a) => ({
+        amount: a.amount,
+        withheld: round2(
+          allocations
+            .filter((w) => w.type === "withholding" && w.receipt && w.receipt.id === a.receipt?.id)
+            .reduce((sum, w) => sum + w.amount, 0),
+        ),
+        allocatedAt: a.allocatedAt.toISOString(),
+        receipt: a.receipt
+          ? {
+              id: a.receipt.id,
+              date: a.receipt.date.toISOString().slice(0, 10),
+              amount: a.receipt.amount,
+              lifecycle: a.receipt.lifecycle,
+              source: a.receipt.source,
+              financasNumber: a.receipt.financasNumber,
+              reciboDocumentId:
+                a.receipt.financasNumber != null ? (recibos.get(a.receipt.id) ?? null) : null,
+            }
+          : null,
+        movements: a.receipt ? movementsOf(a.receipt.id) : [],
+      })),
     olderUnpaid: older ? { year: older.year, month: older.month } : null,
   };
 }

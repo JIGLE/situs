@@ -8,6 +8,7 @@ import {
   findRecordedPayments,
   nameMatches,
   parseReferenceMonth,
+  rentAmounts,
   scoreCandidate,
   type LeaseCandidate,
   type RecordedPayment,
@@ -441,5 +442,65 @@ describe("a payer's name the owner confirmed (learned_name)", () => {
   it("is not another payer's name", () => {
     const result = classifyMatch(named(466, { payerNameKey: "key-someone" }), [ruben]);
     expect(result.status).toBe("needs_review");
+  });
+});
+
+describe("the amount the month owes (step 6)", () => {
+  const ana: LeaseCandidate = {
+    leaseId: "ana",
+    tenantName: "Ana Costa",
+    monthlyRent: 800,
+    learnedNameKeys: ["key-ana"],
+  };
+  const from = (amount: number): TransactionInput => ({
+    id: "bcp",
+    amount,
+    bookingDate: new Date("2027-01-04"),
+    counterpartyIbanHash: null,
+    counterpartyName: "ANA COSTA",
+    payerNameKey: "key-ana",
+    reference: null,
+  });
+
+  it("takes a pending yearly update's rent as the rent", () => {
+    const result = classifyMatch(from(818.4), [{ ...ana, owedAmounts: [818.4] }]);
+    expect(result.best?.reasons).toEqual(["learned_name", "amount_exact"]);
+    expect(result.status).toBe("auto_matched");
+  });
+
+  it("does not take the new rent before the update is on the months", () => {
+    const result = classifyMatch(from(818.4), [ana]);
+    expect(result.best?.reasons).toEqual(["name_match"]);
+    expect(result.status).toBe("needs_review");
+  });
+
+  it("takes 75% of the rent from an entity, which withholds 25% IRS", () => {
+    const result = classifyMatch(from(600), [{ ...ana, withholds: true }]);
+    expect(result.best?.reasons).toEqual(["learned_name", "amount_exact"]);
+    expect(result.status).toBe("auto_matched");
+  });
+
+  it("and 75% of a pending update's rent", () => {
+    expect(
+      scoreCandidate(from(613.8), { ...ana, withholds: true, owedAmounts: [818.4] }).reasons,
+    ).toContain("amount_exact");
+  });
+
+  it("does not take 75% from a person, who withholds nothing", () => {
+    expect(scoreCandidate(from(600), ana).reasons).not.toContain("amount_exact");
+  });
+});
+
+describe("rentAmounts", () => {
+  it("lists the rent, the owed amounts and, for an entity, three quarters of each, once each", () => {
+    expect(
+      rentAmounts({
+        leaseId: "x",
+        tenantName: "X Lda",
+        monthlyRent: 1000,
+        owedAmounts: [1000, 1020],
+        withholds: true,
+      }),
+    ).toEqual([1000, 1020, 750, 765]);
   });
 });

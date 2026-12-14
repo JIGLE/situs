@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { derivePeriodStatus, deriveTenantStatus, periodDueDate, planAllocation } from "./engine";
+import {
+  derivePeriodStatus,
+  deriveTenantStatus,
+  periodDueDate,
+  planAllocation,
+  withheldFrom,
+} from "./engine";
 import type { PeriodSnapshot } from "./types";
 
 const RENT = 950;
@@ -271,5 +277,33 @@ describe("planAllocation — a payment that names its month", () => {
       startAt: { year: 2026, month: 4 },
     });
     expect(plan.entries.map((e) => e.period.month)).toEqual([3]);
+  });
+});
+
+describe("withheldFrom: an entity's 75%", () => {
+  const snap = (month: number, dueAmount: number, allocatedAmount = 0) => ({
+    id: `p-${month}`,
+    year: 2026,
+    month,
+    dueAmount,
+    allocatedAmount,
+  });
+
+  it("is the quarter of the month the waterfall fills first", () => {
+    expect(withheldFrom(600, [snap(8, 800), snap(9, 800)])).toBe(200);
+  });
+
+  it("allows 1% either side and takes the rest of the month as withheld", () => {
+    expect(withheldFrom(601.5, [snap(8, 800)])).toBe(198.5);
+    expect(withheldFrom(620, [snap(8, 800)])).toBe(0);
+  });
+
+  it("reads the month a recibo names", () => {
+    expect(withheldFrom(765, [snap(8, 800), snap(9, 1020)], { year: 2026, month: 9 })).toBe(255);
+  });
+
+  it("is nothing for a month already part paid, or a full rent", () => {
+    expect(withheldFrom(600, [snap(8, 800, 100)])).toBe(0);
+    expect(withheldFrom(800, [snap(8, 800)])).toBe(0);
   });
 });

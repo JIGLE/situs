@@ -42,6 +42,16 @@ export interface LeaseCandidate {
    * account (Millennium BCP). They count as a confirmed account does: see `scoreCandidate`.
    */
   learnedNameKeys?: string[];
+  /**
+   * What the months now owed come to, when that differs from `monthlyRent`: a yearly update is
+   * pending from a month on, and those months owe its rent before it is written onto the lease.
+   */
+  owedAmounts?: number[];
+  /**
+   * The tenant is an entity (its NIF says so), which withholds 25% IRS and transfers 75% of the
+   * rent: three quarters of any rent it owes is that rent paid.
+   */
+  withholds?: boolean;
   /** Outstanding remainder of a partially paid period, if any. */
   knownRemainder?: number;
   /** Tokens that identify the property in remittance text (street, unit no.). */
@@ -154,13 +164,29 @@ function within(value: number, target: number, tolerance: number): boolean {
   return target > 0 && Math.abs(value - target) <= target * tolerance;
 }
 
+/** Share of the rent an entity tenant transfers: it withholds 25% IRS (CIRS art. 101). */
+export const WITHHELD_SHARE = 0.25;
+
+/** The amounts a payment of the rent may carry for this contract. */
+export function rentAmounts(candidate: LeaseCandidate): number[] {
+  const gross = [candidate.monthlyRent, ...(candidate.owedAmounts ?? [])].filter((x) => x > 0);
+  const net = candidate.withholds
+    ? gross.map((x) => Math.round(x * (1 - WITHHELD_SHARE) * 100) / 100)
+    : [];
+  return [...new Set([...gross, ...net])];
+}
+
 const RENT_WORDS = ["renda", "rent", "alquiler", "affitto", "aluguer"];
 
 export function scoreCandidate(txn: TransactionInput, candidate: LeaseCandidate): CandidateScore {
   let confidence = 0;
   const reasons: MatchReason[] = [];
 
-  const exactRent = within(txn.amount, candidate.monthlyRent, AMOUNT_TOLERANCE);
+  // The rent the months owe, a pending yearly update's included, and, from an entity, what is
+  // left of it after the IRS it withholds.
+  const exactRent = rentAmounts(candidate).some((rent) =>
+    within(txn.amount, rent, AMOUNT_TOLERANCE),
+  );
   const exactRemainder =
     !exactRent &&
     candidate.knownRemainder !== undefined &&

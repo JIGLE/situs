@@ -309,6 +309,8 @@ async function generateReceiptDeadlineReminders(
     where: {
       reversedAt: null,
       allocatedAt: { gte: startOfTargetDay, lte: endOfTargetDay },
+      // IRS an entity withheld is not a payment: the receipt is chased once, for the money.
+      type: { notIn: ["withholding"] },
     },
     include: {
       rentPeriod: {

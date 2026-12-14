@@ -18,6 +18,7 @@ import type {
   AllocationPlan,
   AllocationWarning,
   PeriodRef,
+  PeriodSnapshot,
   PlanAllocationInput,
   RentPeriodStatus,
   TenantPaymentStatus,
@@ -43,6 +44,35 @@ export function comparePeriods(a: PeriodRef, b: PeriodRef): number {
 /** First day of a reference month, UTC — the default due date convention. */
 export function periodDueDate(p: PeriodRef): Date {
   return new Date(Date.UTC(p.year, p.month - 1, 1));
+}
+
+/** Share of the rent an entity tenant withholds as IRS at source and pays to Finanças itself. */
+export const WITHHELD_SHARE = 0.25;
+
+/**
+ * The IRS an entity tenant withheld from this payment, or 0. An entity (a company, by its NIF)
+ * transfers three quarters of the rent and pays the other quarter to Finanças for the landlord,
+ * so a transfer of 75% of the month it fills, give or take 1%, settles that month in full: the
+ * rest of the month is the IRS withheld, never chased. The month is the one the waterfall fills
+ * first (from `startAt` when the payment names one), and only while nothing is on it yet.
+ */
+export function withheldFrom(
+  amount: number,
+  periods: PeriodSnapshot[],
+  startAt?: PeriodRef,
+): number {
+  const sorted = [...periods].sort(comparePeriods);
+  const order = startAt
+    ? [
+        ...sorted.filter((p) => comparePeriods(p, startAt) >= 0),
+        ...sorted.filter((p) => comparePeriods(p, startAt) < 0),
+      ]
+    : sorted;
+  const month = order.find((p) => p.allocatedAmount < p.dueAmount - EPSILON);
+  if (!month || month.allocatedAmount > EPSILON) return 0;
+  const net = month.dueAmount * (1 - WITHHELD_SHARE);
+  if (Math.abs(amount - net) > net * 0.01) return 0;
+  return Math.round((month.dueAmount - amount) * 100) / 100;
 }
 
 export function planAllocation(input: PlanAllocationInput): AllocationPlan {

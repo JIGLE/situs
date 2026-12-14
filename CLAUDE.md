@@ -239,7 +239,14 @@ e2e/                    # Playwright E2E tests
   account, a confirm, an assign or a link remembers **the payer's name** instead (`PayerName`,
   `lib/services/bank/payer-names.ts`: a keyed hash to match by, the name encrypted through `PII_FIELDS`),
   and `learned_name` then scores as `learned_account` does, for the rent or for what is left of a part-paid
-  month; it never counts beside an account the bank did send. **An account
+  month; it never counts beside an account the bank did send. **The amount is the rent the months
+  owe** (`rentAmounts`): a yearly update pending on a month near due counts as its rent
+  (`owedAmounts`), and from a tenant whose NIF is an entity's (`isEntityNif`,
+  `lib/utils/tax-id-validation.ts`), three quarters of it, since an entity withholds 25% IRS. Such a
+  payment settles the month in full (Jose's rule): `allocateReceipt` asks `withheldFrom` (engine,
+  pure) and writes the quarter as its own `withholding` allocation on the same receipt, so the month
+  is paid, nothing chases it, the receipt keeps the money received, and a reversal takes both. The
+  month sheet shows it beside its payment, and `rent_receipt_due` ignores it. **An account
   the owner confirms is remembered for that tenant** (`PayerAccount`, `lib/services/bank/payer-accounts.ts`):
   a confirm, an assign or a link stores the IBAN's hash, its last four digits and the payer's name,
   never the IBAN, and nothing else teaches one (not an auto-match, an ignore, or a test connection).

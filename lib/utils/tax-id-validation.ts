@@ -27,3 +27,15 @@ export function validatePortugueseNIF(nif: string): boolean {
 
   return parseInt(clean[8]) === expectedCheckDigit;
 }
+
+/**
+ * An individual's NIF starts 1, 2 or 3, or 45 for a non-resident; any other is an entity's (a
+ * company, the State, an association). An entity paying rent usually withholds 25% IRS at source,
+ * so it transfers three quarters of the rent.
+ */
+const INDIVIDUAL_NIF = /^(?:[123]|45)/;
+
+export function isEntityNif(nif: string | null | undefined): boolean {
+  const digits = (nif ?? "").replace(/\D/g, "");
+  return validatePortugueseNIF(digits) && !INDIVIDUAL_NIF.test(digits);
+}
