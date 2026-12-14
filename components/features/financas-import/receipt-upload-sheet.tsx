@@ -50,9 +50,17 @@ interface Row {
     inactive: boolean;
     leaseStart: string | null;
     leaseEnd: string | null;
+    /** `attach`: what the payment on the month adds up to, when not the recibo's amount. */
+    paidAmount: number | null;
+    /** `attach`: the days that payment was made, when none is near the recibo's own day. */
+    paidOn: string[] | null;
   } | null;
   /** The owner ticked moving the contract's dates to take this recibo's month. */
   allowTermChange: boolean;
+  /** The owner ticked that the payment on the month is this recibo's, though they differ. */
+  acceptDifference: boolean;
+  /** The contracts whose tenant the recibo names, when it names any known one. */
+  candidateIds: string[];
   /** The month's rent, when it differs from the recibo's. */
   dueAmount: number | null;
   /** Several contracts may be the one: the owner is asked to check. */
@@ -171,11 +179,15 @@ export function ReceiptUploadSheet({
                   inactive: proposal.inactive,
                   leaseStart: proposal.leaseStart,
                   leaseEnd: proposal.leaseEnd,
+                  paidAmount: proposal.paidAmount,
+                  paidOn: proposal.paidOn,
                 }
               : null,
           dueAmount: proposal.dueAmount,
           ambiguous: proposal.candidates.length > 1,
           allowTermChange: false,
+          acceptDifference: false,
+          candidateIds: proposal.candidates.map((c) => c.leaseId),
         });
       } catch (err) {
         const status = failureStatus(err);
@@ -202,6 +214,11 @@ export function ReceiptUploadSheet({
       ? row.proposed.outcome
       : null;
 
+  /** The payment already on the month is not of the recibo's amount, or not of its day. */
+  const differs = (row: Row) =>
+    outcomeOf(row) === "attach" &&
+    (row.proposed?.paidAmount != null || (row.proposed?.paidOn?.length ?? 0) > 0);
+
   const ready = rows.filter((row) => {
     const outcome = outcomeOf(row);
     return (
@@ -212,7 +229,9 @@ export function ReceiptUploadSheet({
       outcome !== "paid" &&
       outcome !== "no_month" &&
       // A recibo outside the contract's dates waits for the owner's tick to move them.
-      (outcome !== "extend" || !row.proposed?.term?.startDate || row.allowTermChange)
+      (outcome !== "extend" || !row.proposed?.term?.startDate || row.allowTermChange) &&
+      // A payment on the month that does not look like the recibo's waits for the owner's tick.
+      (!differs(row) || row.acceptDifference)
     );
   });
 
@@ -228,6 +247,7 @@ export function ReceiptUploadSheet({
           outcomeOf(row) === "extend" &&
             Boolean(row.proposed?.term?.startDate) &&
             row.allowTermChange,
+          differs(row) && row.acceptDifference,
         );
         change(row.key, { done: result.outcome, error: undefined });
         if (["create", "attach", "move", "update"].includes(result.outcome)) registered += 1;
@@ -372,7 +392,10 @@ export function ReceiptUploadSheet({
                             <SelectValue placeholder={t("pickContract")} />
                           </SelectTrigger>
                           <SelectContent>
-                            {leaseOptions.map((option) => (
+                            {(row.candidateIds.length > 0
+                              ? leaseOptions.filter((o) => row.candidateIds.includes(o.id))
+                              : leaseOptions
+                            ).map((option) => (
                               <SelectItem key={option.id} value={option.id}>
                                 {option.label}
                               </SelectItem>
@@ -384,7 +407,8 @@ export function ReceiptUploadSheet({
                           aria-label={t("month")}
                           value={row.month}
                           onChange={(e) => change(row.key, { month: e.target.value })}
-                          disabled={saving}
+                          // The recibo names its own month, and only that month is its to pay.
+                          disabled={saving || Boolean(row.receipt.periodStart)}
                           className="md:w-44"
                         />
                       </div>
@@ -433,6 +457,41 @@ export function ReceiptUploadSheet({
                       <p className="text-xs text-[var(--semantic-warning-readable)]">
                         {t("amountDiffers", { due: formatEuro(row.dueAmount) })}
                       </p>
+                    )}
+                    {!row.done && differs(row) && (
+                      <div className="space-y-1">
+                        {row.proposed?.paidAmount != null && (
+                          <p className="text-xs text-[var(--semantic-warning-readable)]">
+                            {t("paidAmountDiffers", { paid: formatEuro(row.proposed.paidAmount) })}
+                          </p>
+                        )}
+                        {(row.proposed?.paidOn?.length ?? 0) > 0 && (
+                          <p className="text-xs text-[var(--semantic-warning-readable)]">
+                            {t("paidOnDiffers", {
+                              days: (row.proposed?.paidOn ?? [])
+                                .map((day) => formatDate(day, locale))
+                                .join(", "),
+                            })}
+                          </p>
+                        )}
+                        <div className="flex items-start gap-3">
+                          <Checkbox
+                            id={`differs-${row.key}`}
+                            checked={row.acceptDifference}
+                            onCheckedChange={(checked) =>
+                              change(row.key, { acceptDifference: checked === true })
+                            }
+                            disabled={saving}
+                            wrapperClassName="mt-0.5 max-md:min-h-11 max-md:min-w-11 max-md:mt-0 justify-center"
+                          />
+                          <Label
+                            htmlFor={`differs-${row.key}`}
+                            className="text-xs font-normal leading-snug max-md:pt-3"
+                          >
+                            {t("acceptDifference")}
+                          </Label>
+                        </div>
+                      </div>
                     )}
                     {row.error && <p className="text-xs text-destructive">{row.error}</p>}
                   </li>

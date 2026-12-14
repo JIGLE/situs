@@ -78,6 +78,9 @@ const REASON_KEY = new Map<
   | "receiptNotPaid"
   | "receiptMonthUntracked"
   | "receiptAmountUnknown"
+  | "reciboOtherMonth"
+  | "reciboOtherTenant"
+  | "reciboAmountDiffers"
   | "lastAdmin"
   | "accountExists"
   | "accountChanged"
@@ -122,6 +125,9 @@ const REASON_KEY = new Map<
   ["receipt_not_paid", "receiptNotPaid"],
   ["receipt_month_untracked", "receiptMonthUntracked"],
   ["receipt_amount_unknown", "receiptAmountUnknown"],
+  ["recibo_other_month", "reciboOtherMonth"],
+  ["recibo_other_tenant", "reciboOtherTenant"],
+  ["recibo_amount_differs", "reciboAmountDiffers"],
   ["receipt_filed", "receiptFiled"],
   ["document_storage_unavailable", "documentStorageUnavailable"],
   ["last_admin", "lastAdmin"],

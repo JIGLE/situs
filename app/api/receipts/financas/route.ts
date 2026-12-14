@@ -15,6 +15,7 @@ const querySchema = z.object({
   month: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/),
   name: z.string().max(200),
   allowTermChange: z.enum(["0", "1"]),
+  acceptAmountDifference: z.enum(["0", "1"]),
 });
 
 /**
@@ -24,6 +25,10 @@ const querySchema = z.object({
  * Answers what it did: `create` (the recibo paid the month), `attach` (a payment already there
  * took its number) or `duplicate` (already on file). `allowTermChange=1` is the owner's tick to move
  * the contract's dates to take a month outside them; without it such a month is a 409.
+ * `acceptAmountDifference=1` is the tick that the payment already on the month is this recibo's
+ * though the amounts differ (409 `recibo_amount_differs` without it). A month other than the one
+ * the recibo states (`recibo_other_month`) and a contract none of whose tenants it names
+ * (`recibo_other_tenant`) are refused outright.
  */
 async function handlePost(request: NextRequest): Promise<Response> {
   const authResult = await requireOwnerAccess(request);
@@ -37,6 +42,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
       month: params.get("month") ?? "",
       name: params.get("name") ?? "",
       allowTermChange: params.get("allowTermChange") ?? "0",
+      acceptAmountDifference: params.get("acceptAmountDifference") ?? "0",
     },
     querySchema,
   );
@@ -52,6 +58,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
     pdf: upload.bytes,
     fileName: query.name,
     allowTermChange: query.allowTermChange === "1",
+    acceptAmountDifference: query.acceptAmountDifference === "1",
   });
   return createSuccessResponse(result);
 }

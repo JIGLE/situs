@@ -323,7 +323,12 @@ e2e/                    # Playwright E2E tests
   from the month before to two after, that the waterfall put on another month (`move`: that month
   owes again; removing the recibo moves it back). The same number uploaded again with another
   amount or date overwrites the payment the recibo made (`update`, "Atualizado"); identical is
-  `duplicate`. A movement imported after its recibo, with that recibo as the one payment it could
+  `duplicate`. A recibo is kept to its own payment: a month other than the one it states
+  (`recibo_other_month`) and a contract none of whose tenants it names by NIF (`recibo_other_tenant`)
+  are refused, and it attaches to a payment that is not of its amount (the rent, or what was
+  received after withholding) or not near its "received on" day (5 days) only on the owner's tick
+  (`acceptAmountDifference`, else 409 `recibo_amount_differs`); a `move` takes the bank payment made
+  on that day first. A movement imported after its recibo, with that recibo as the one payment it could
   be (`findRecibos`: same amount, its month around the booking), is linked to it on import. `Receipt.financasNumber` set is the matrix's deeper green, "recibo on
   file"; a hand-recorded receipt's default `emitted` lifecycle does not count as one. Payment is two
   steps for the owner: the bank (or a hand record) pays a month, then the recibo they issue on the

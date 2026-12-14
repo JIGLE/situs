@@ -57,12 +57,14 @@ export async function registerRentReceipt(
   leaseId: string,
   month: string,
   allowTermChange = false,
+  acceptAmountDifference = false,
 ): Promise<RegisterReceiptResult> {
   const query = new URLSearchParams({
     leaseId,
     month,
     name: file.name.slice(0, 200),
     allowTermChange: allowTermChange ? "1" : "0",
+    acceptAmountDifference: acceptAmountDifference ? "1" : "0",
   });
   const res = await fetch(`/api/receipts/financas?${query}`, {
     method: "POST",
