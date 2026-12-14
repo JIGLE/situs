@@ -40,6 +40,7 @@ import { StatusMark } from "@/components/ui/status-mark";
 import { movementStatus } from "@/lib/utils/status-tone";
 import { expenseCategoryKey } from "@/lib/utils/expense-labels";
 import { ExpenseDialog, useExpenseDialog, type BankPayment } from "./expense-dialog";
+import { IgnoredPayers } from "./ignored-payers";
 
 /**
  * Situs Bank Movements inbox: the owner's to-do list for money that arrived. It opens on the
@@ -86,7 +87,14 @@ const NEW_TENANCY = "new-tenancy";
 const TENANT_PREFIX = "tenant:";
 
 type InboxAction =
-  "confirm" | "reassign" | "ignore" | "restore" | "link" | "link_expense" | "unlink_expense";
+  | "confirm"
+  | "reassign"
+  | "ignore"
+  | "ignore_always"
+  | "restore"
+  | "link"
+  | "link_expense"
+  | "unlink_expense";
 
 /** What `PUT /api/bank/transactions/[id]` answers: `recordedPayments` is set when nothing was allocated. */
 interface ActionResult {
@@ -95,6 +103,8 @@ interface ActionResult {
   recordedPayments?: InboxRow["recordedPayments"];
   /** The confirmation taught an account: the same amount as the rent from it is matched on its own. */
   remembered?: boolean;
+  /** "Ignorar sempre": how many movements waiting from that payer it ignored, this one included. */
+  ignored?: number;
 }
 
 /** Each filter's label, under `financial.bank`. */
@@ -127,6 +137,8 @@ export function BankMovementsInbox({ summary = null, onChanged }: Props): React.
   const router = useRouter();
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [filter, setFilter] = useState<InboxFilter>("review");
+  // Bumped after an "Ignorar sempre", so the list of ignored payers reads it again.
+  const [ignoredVersion, setIgnoredVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -234,8 +246,10 @@ export function BankMovementsInbox({ summary = null, onChanged }: Props): React.
     action: InboxAction,
     leaseId?: string,
     remembered = false,
+    ignored = 1,
   ): string {
     if (action === "ignore") return t("toast.ignored");
+    if (action === "ignore_always") return t("toast.ignoredAlways", { count: ignored });
     if (action === "restore") return t("toast.restored");
     if (action === "link") return t(remembered ? "toast.linkedRemembered" : "toast.linked");
     if (action === "link_expense") return t("toast.expenseLinked");
@@ -264,7 +278,12 @@ export function BankMovementsInbox({ summary = null, onChanged }: Props): React.
       // the movement waits and the row now asks which payment it is.
       const held = (result?.recordedPayments?.length ?? 0) > 0;
       if (held) toast.info(t("toast.heldForRecorded", { tenant: tenantOf(row, action, leaseId) }));
-      else toast.success(doneMessage(row, action, leaseId, result?.remembered === true));
+      else {
+        toast.success(
+          doneMessage(row, action, leaseId, result?.remembered === true, result?.ignored ?? 1),
+        );
+      }
+      if (action === "ignore_always") setIgnoredVersion((v) => v + 1);
       // A confirmed movement is a new receipt and a paid month: the rest of the app reads those
       // from app state, which would otherwise show them only after a reload. A link makes none.
       // A link changes which expenses read as paid from the bank, which app state holds too.
@@ -473,6 +492,16 @@ export function BankMovementsInbox({ summary = null, onChanged }: Props): React.
           >
             {t("ignore")}
           </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs text-[var(--color-muted-foreground)]"
+            onClick={() => void act(row, "ignore_always")}
+            disabled={busyId === row.id}
+            title={t("ignoreAlwaysHint")}
+          >
+            {t("ignoreAlways")}
+          </Button>
         </div>
       );
     }
@@ -596,6 +625,16 @@ export function BankMovementsInbox({ summary = null, onChanged }: Props): React.
         >
           {t("ignore")}
         </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-xs text-[var(--color-muted-foreground)]"
+          onClick={() => void act(row, "ignore_always")}
+          disabled={busyId === row.id}
+          title={t("ignoreAlwaysHint")}
+        >
+          {t("ignoreAlways")}
+        </Button>
       </div>
     );
   };
@@ -628,6 +667,8 @@ export function BankMovementsInbox({ summary = null, onChanged }: Props): React.
           </SelectContent>
         </Select>
       </div>
+
+      {filter === "ignored" ? <IgnoredPayers version={ignoredVersion} /> : null}
 
       {error ? (
         <p

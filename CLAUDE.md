@@ -257,7 +257,13 @@ e2e/                    # Playwright E2E tests
   never the IBAN, and nothing else teaches one (not an auto-match, an ignore, or a test connection).
   `learned_account` scores 0.65 where a known IBAN scores 0.45, so with `amount_exact` it is 0.85
   alone and allocates; any other amount scores as a known account does and waits. It is the tenant's,
-  so a renewal inherits it, and the tenant's Payments tab lists it with Forget. Money going
+  so a renewal inherits it, and the tenant's Payments tab lists it with Forget. **Ignorar sempre**
+  (`lib/services/bank/ignored-payers.ts`) is an `ignore` reconciliation rule named `ignorar-sempre`, keyed
+  by the payer's account hash, else the keyed hash of their name, else of the text with its digits left
+  out, and by direction: it ignores the movements from that payer waiting now and every one the import
+  brings later, money going out included (the only rule that reaches it). The name the owner sees in
+  the Ignorados list is encrypted in the rule's action; "Deixar de ignorar" deletes the rule and leaves
+  what it ignored ignored. Money going
   out waits too, under its own filter, and is never counted as work (`lib/utils/bank-inbox.ts`,
   `GET /api/bank/transactions/summary`). **Money going out pays an expense**
   (`lib/services/expenses/bank-expenses.ts`, scoring in `lib/utils/expense-match.ts`, pure): the owner

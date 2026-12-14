@@ -806,6 +806,7 @@
       "bankOutflowNotRent": "Money going out can't be confirmed as rent.",
       "bankLeaseRequired": "Choose the contract this payment belongs to, with Assign.",
       "bankMovementHasReceipt": "This movement already paid a receipt. Delete that receipt first to change it.",
+      "bankMovementNoPayer": "This movement names no payer and has no text, so there is nothing to recognise it by next time. Ignore it on its own.",
       "bankMovementNotIgnored": "Only an ignored movement can be restored.",
       "bankMovementNotWaiting": "Only a movement waiting for review can be linked to a payment.",
       "bankTestMovement": "A movement from a test connection stands for no real payment, so it cannot be linked, confirmed or reassigned.",
@@ -1540,7 +1541,8 @@
         "ignored": "Movement ignored. It stays under Ignored.",
         "restored": "Movement back under Needs review.",
         "expenseLinked": "Linked to the expense. It is counted once.",
-        "expenseUnlinked": "Unlinked. The movement is back under Needs review."
+        "expenseUnlinked": "Unlinked. The movement is back under Needs review.",
+        "ignoredAlways": "{count, plural, one {Movement ignored} other {# movements ignored}}. Future ones from this payer will be ignored too."
       },
       "sync": {
         "noBank": "No bank connected. Movements arrive from a bank connected in Settings › Integrations.",
@@ -1555,6 +1557,16 @@
         "isThisOn": "It's the one of {date}",
         "record": "Record as expense",
         "unlink": "Unlink"
+      },
+      "ignoreAlways": "Always ignore",
+      "ignoreAlwaysHint": "Ignore this and every future movement from the same payer",
+      "ignoredPayers": {
+        "title": "Always ignored",
+        "help": "Movements from these payers are ignored when they arrive. Stopping keeps the ones already ignored; each can be restored.",
+        "applied": "{count, plural, =0 {Nothing ignored since} one {# movement ignored since} other {# movements ignored since}}",
+        "forget": "Stop ignoring",
+        "forgotten": "This payer is no longer ignored.",
+        "noLabel": "Movement without text"
       }
     },
     "timeRange": "Time range",
@@ -2274,6 +2286,8 @@
     "confirmMatch": "Match confirmed",
     "overrideMatch": "Match reassigned",
     "ignoreTransaction": "Movement ignored",
+    "ignorePayerAlways": "Payer always ignored",
+    "forgetIgnoredPayer": "Payer no longer ignored",
     "restoreTransaction": "Movement back to review",
     "linkPayment": "Movement linked to a recorded payment",
     "linkExpense": "Movement linked to an expense",

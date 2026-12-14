@@ -27,6 +27,7 @@ import { allocateReceipt } from "@/lib/services/allocation/service";
 import { isTestConnection } from "@/lib/services/bank/metadata";
 import { linkSureRecurringPayments } from "@/lib/services/expenses/bank-expenses";
 import { payerName } from "@/lib/services/bank/payer-name";
+import { IGNORE_ALWAYS_RULE, ignoreConditionMatches } from "@/lib/services/bank/ignored-payers";
 import {
   learnedNameKeysByTenant,
   payerNameKey,
@@ -65,9 +66,18 @@ export interface ImportSummary {
 }
 
 export interface RuleCondition {
-  field: "iban_hash" | "counterparty_name" | "reference_regex" | "amount_range";
+  // `payer_key` and `text_key` are the keyed hashes "Ignorar sempre" names a payer by
+  // (`ignored-payers.ts`).
+  field:
+    | "iban_hash"
+    | "counterparty_name"
+    | "reference_regex"
+    | "amount_range"
+    | "payer_key"
+    | "text_key";
   op: "equals" | "contains" | "matches" | "between";
   value: string | { min: number; max: number };
+  direction?: "in" | "out";
 }
 
 export interface RuleAction {
@@ -245,6 +255,7 @@ function evaluateRuleCondition(
     reference?: string | null;
   },
 ): boolean {
+  if (condition.direction && condition.direction !== (txn.amount > 0 ? "in" : "out")) return false;
   switch (condition.field) {
     case "iban_hash":
       return !!txn.counterpartyIbanHash && txn.counterpartyIbanHash === condition.value;
@@ -270,6 +281,20 @@ function evaluateRuleCondition(
         typeof condition.value === "object" &&
         txn.amount >= condition.value.min &&
         txn.amount <= condition.value.max
+      );
+    case "payer_key":
+    case "text_key":
+      return (
+        typeof condition.value === "string" &&
+        ignoreConditionMatches(
+          {
+            field: condition.field,
+            op: "equals",
+            value: condition.value,
+            direction: condition.direction,
+          },
+          txn,
+        )
       );
     default:
       return false;
@@ -478,6 +503,20 @@ export async function importBankRows(
         // Outflows/reversals are never auto-matched — PR 8 wires the
         // confirm-side reversal flow.
         warnings.push("negative_amount");
+        // Only "Ignorar sempre" reaches money going out: a payee the owner ignores stays ignored.
+        for (const rule of rules) {
+          if (rule.name !== IGNORE_ALWAYS_RULE) continue;
+          let condition: RuleCondition;
+          try {
+            condition = JSON.parse(rule.condition) as RuleCondition;
+          } catch {
+            continue;
+          }
+          if (!evaluateRuleCondition(condition, txnInput)) continue;
+          appliedRule = { id: rule.id, name: rule.name };
+          ignored = true;
+          break;
+        }
       } else {
         for (const rule of rules) {
           let condition: RuleCondition;

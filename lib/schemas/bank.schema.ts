@@ -22,7 +22,8 @@ export const debugBankMovementsSchema = z.object({
 });
 
 /**
- * PUT /api/bank/transactions/[id] — inbox row actions; `restore` takes an ignored one back.
+ * PUT /api/bank/transactions/[id] — inbox row actions; `restore` takes an ignored one back, and
+ * `ignore_always` ignores the movement and every one from its payer ("Ignorar sempre").
  *
  * `link` says the movement is a payment the owner had recorded by hand (`receiptId`), so nothing is
  * allocated. `newPayment` says a confirm or a reassign is a new payment, whatever was recorded.
@@ -33,6 +34,7 @@ export const bankTransactionActionSchema = z
       "confirm",
       "reassign",
       "ignore",
+      "ignore_always",
       "restore",
       "link",
       "link_expense",
